@@ -17,7 +17,7 @@
         if (search.nickname) $('nickname').value = search.nickname;
         if (search.platform) $('platform').value = search.platform;
         if (search.count) $('matchCount').value = search.count;
-        $('matchValue').textContent = $('matchCount').value;
+        showCount();
     }
 
     function renderTexts() {
@@ -75,7 +75,8 @@
         }
     });
 
-    $('matchCount').addEventListener('input', () => { $('matchValue').textContent = $('matchCount').value; });
+    const showCount = () => { const el = $('matchCount'); $('matchValue').textContent = el.value; el.style.setProperty('--fill', `${(el.value - el.min) / (el.max - el.min) * 100}%`); };
+    $('matchCount').addEventListener('input', showCount);
     $('demoBtn').addEventListener('click', async () => {
         showError('');
         try { await PubgData.loadDemo(); location.href = 'index.html'; } catch (e) { showError(t('errDemo')); }
@@ -111,6 +112,7 @@
         const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
         const white = { x: 0.47, y: 0.45, r: 0.17 }, DURATION = 5000;
         let f = still ? 1 : 0, began = null;
+        const tiles = new PubgTiles.TileLayer(PubgData.tilesUrl('Baltic_Main'), () => { if (f === 1) draw(); }, () => {});
         function draw() {
             const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
             if (!w || !h) return;
@@ -119,6 +121,7 @@
             const cx = w > 900 ? (w + 430) / 2 : w / 2, cy = h / 2, ox = cx - white.x * s, oy = cy - white.y * s;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             if (map.naturalWidth) ctx.drawImage(map, ox, oy, s, s);
+            tiles.draw(ctx, s, ox, oy, w, h, dpr);
             const r = white.r * s;
             const k = 1 - (1 - f) ** 3, blue = (0.62 + (white.r * 1.6 - 0.62) * k) * s;
             const bx = cx + 0.05 * s * (1 - k), by = cy - 0.03 * s * (1 - k);

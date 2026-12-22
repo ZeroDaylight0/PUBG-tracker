@@ -87,6 +87,11 @@ MAP_URLS = {
     "low": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Maps/{name}_Low_Res.png",
     "high": "https://media.githubusercontent.com/media/pubg/api-assets/master/Assets/Maps/{name}_High_Res.png",
 }
+# The detailed maps cut into small tiles (tools/make_tiles.py), published with the live demo
+TILES_URL = "https://zerodaylight0.github.io/PUBG-tracker/tiles/{name}/{z}/{x}_{y}.webp"
+TILE_RE = re.compile(r"^/tiles/(\w{1,40})/([1-4])/(\d{1,2})_(\d{1,2})\.webp$", re.ASCII)
+TILE_RETRY_SECONDS = 600
+TILE_ERRORS = {}  # map -> when its tiles were not available
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 API_BASE = "https://api.pubg.com/shards/{platform}"
 # Only the official telemetry CDN may be downloaded (no other *.pubg.com host, no redirects)
@@ -800,6 +805,29 @@ def get_map_image(map_id, quality):
         return res.content
 
 
+def get_map_tile(name, z, x, y):
+    """Return a WebP tile of the detailed map, cached in maps/tiles/ on first use."""
+    if name not in MAP_ASSETS.values() or max(x, y) >= 2 ** z:
+        return None
+    local = MAPS_DIR / "tiles" / name / str(z) / f"{x}_{y}.webp"
+    if local.exists():
+        return local.read_bytes()
+    if time.monotonic() - TILE_ERRORS.get(name, float("-inf")) < TILE_RETRY_SECONDS:
+        return None
+    try:
+        res = SESSION.get(TILES_URL.format(name=name, z=z, x=x, y=y), timeout=15)
+    except requests.RequestException:
+        res = None
+    if res is None or not res.ok or res.content[8:12] != b"WEBP":
+        TILE_ERRORS[name] = time.monotonic()
+        return None
+    local.parent.mkdir(parents=True, exist_ok=True)
+    tmp = local.with_suffix(f".{threading.get_ident()}.tmp")
+    tmp.write_bytes(res.content)
+    tmp.replace(local)
+    return res.content
+
+
 def load_dictionaries():
     out = {}
     for key in ("damageCauserName", "damageTypeCategory"):
@@ -824,7 +852,8 @@ STATIC_FILES = {
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     **{f"/{name}.js": (f"{name}.js", "application/javascript; charset=utf-8")
        for name in ("telemetry", "pubg-data", "heatmap", "replay", "stats", "i18n", "app", "start",
-                    "review", "review-view", "compare", "compare-view", "stats-view", "seasons", "ui")},
+                    "review", "review-view", "compare", "compare-view", "stats-view", "seasons", "ui",
+                    "tiles")},
     **{f"/fonts/{name}.woff2": (f"fonts/{name}.woff2", "font/woff2")
        for name in ("rubik-latin", "rubik-cyrillic")},
 }
@@ -1021,6 +1050,12 @@ class PubgProxyHandler(http.server.BaseHTTPRequestHandler):
             if content is None:
                 raise NotFound("Map image not available")
             self._send_raw(content, "image/png", cache=True)
+        elif TILE_RE.match(path):
+            name, z, x, y = TILE_RE.match(path).groups()
+            content = get_map_tile(name, int(z), int(x), int(y))
+            if content is None:
+                raise NotFound("Map tile not available")
+            self._send_raw(content, "image/webp", cache=True)
         elif path == "/dictionaries":
             self._send_json(load_dictionaries())
         elif path == "/mode":

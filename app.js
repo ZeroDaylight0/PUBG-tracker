@@ -4,7 +4,7 @@
 
     const { COLORS: SQUAD_COLORS, FONT, t, $, esc, num, clamp, fmtInt, fmtDec, fmtClock, fmtMode, fmtDate, fmtDay, press } = PubgUi;
     const WORLD = 2048; // the map is drawn as a WORLD x WORLD square before zooming
-    const MIN_SCALE = 0.1, MAX_SCALE = 40;
+    const MIN_SCALE = 0.1, MAX_SCALE = 10;
     const STORED_PAGE_SIZE = 20;
     const TRAIL_SECONDS = 120;
     const PREFS_KEY = 'pubgTrackerLayers';
@@ -77,7 +77,7 @@
             this.renderTexts();
             this.source = await PubgData.getSource();
             if (!this.source) { location.replace('start.html'); return; }
-            this.layers = Object.assign({ squad: true, zones: true, plane: true, others: true, follow: false, hd: this.source.mode === 'server' }, this.readPrefs());
+            this.layers = Object.assign({ squad: true, zones: true, plane: true, others: true, follow: false }, this.readPrefs());
             document.querySelectorAll('[data-layer]').forEach((el) => { el.checked = !!this.layers[el.dataset.layer]; });
             this.renderTexts();
             let list, dict;
@@ -158,7 +158,6 @@
                     if (!this.layers) return;
                     this.layers[el.dataset.layer] = el.checked;
                     try { localStorage.setItem(PREFS_KEY, JSON.stringify(this.layers)); } catch (e) { /* storage is disabled */ }
-                    if (el.dataset.layer === 'hd' && this.meta) this.loadMapImages(this.meta.map, this.loadToken);
                     this.render();
                 };
             });
@@ -202,7 +201,15 @@
                 this.setTime(clamp((e.clientX - r.left) / r.width, 0, 1) * this.replay.duration);
             };
             track.addEventListener('pointerdown', (e) => { if (!this.replay) return; track.setPointerCapture(e.pointerId); this.play(false); seek(e); });
-            track.addEventListener('pointermove', (e) => { if (this.replay && track.hasPointerCapture(e.pointerId)) seek(e); });
+            const tip = $('tapeTip');
+            track.addEventListener('pointermove', (e) => {
+                if (!this.replay) return;
+                if (track.hasPointerCapture(e.pointerId)) seek(e);
+                // The moment under the pointer
+                const r = track.getBoundingClientRect(), x = clamp(e.clientX - r.left, 0, r.width);
+                tip.hidden = false; tip.style.left = `${x}px`; tip.firstChild.textContent = fmtClock(x / r.width * this.replay.duration);
+            });
+            for (const type of ['pointerleave', 'pointerup', 'pointercancel']) track.addEventListener(type, (e) => { if (type === 'pointerleave' || e.pointerType !== 'mouse') tip.hidden = true; });
             document.addEventListener('keydown', (e) => {
                 if (e.ctrlKey || e.metaKey || e.altKey || !this.replay || $('main').dataset.view !== 'map') return;
                 if (e.target.closest('input, select, summary') || (e.key === ' ' && e.target.closest('button, a'))) return;
@@ -239,10 +246,10 @@
         matchHtml(m, key, ids, player) {
             const src = this.source.mapUrl(m.map_id, 'low');
             const place = num(m.rank);
-            return `<button type="button" class="match" title="${esc(`${fmtMode(m.mode)}, ${fmtDate(m)}`)}" data-key="${esc(key)}" ${Object.entries(ids).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>
+            return `<button type="button" class="match" title="${esc(`${fmtMode(m.mode)}, ${fmtDate(m)}`)}" aria-label="${esc(`${m.map}, ${fmtDate(m)}${player ? `, ${m.player}` : ''}, ${t('place', { n: place })}, ${t('kills')} ${num(m.kills)}, ${t('damage')} ${fmtInt(m.damage)}`)}" data-key="${esc(key)}" ${Object.entries(ids).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>
                 <span class="shot">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''}</span>
-                <span><b>${esc(m.map)}</b><small>${esc(player ? `${fmtDay(m)}, ${m.player}` : fmtDay(m))}</small></span>
-                <span><b>${num(m.kills)} / ${fmtInt(m.damage)}</b><small>${esc(t('killsDamage'))}</small></span>
+                <span><b>${esc(m.map)}${player ? ` <small>${esc(fmtDay(m, '2-digit'))}</small>` : ''}</b><small>${esc(player ? m.player : fmtDay(m))}</small></span>
+                <span class="n">${num(m.kills)}</span><span class="n">${fmtInt(m.damage)}</span>
                 <strong class="${place === 1 ? 'won' : ''}">${esc(t('place', { n: place }))}</strong>
             </button>`;
         }
@@ -382,7 +389,7 @@
             document.querySelectorAll('.match').forEach((el) => {
                 const on = el.dataset.key === this.selectedKey, list = el.parentNode;
                 el.setAttribute('aria-current', String(on));
-                if (on && (el.offsetTop < list.scrollTop || el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight)) list.scrollTop = el.offsetTop - 8;
+                if (on && (el.offsetTop < list.scrollTop || el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight - 24)) list.scrollTop = el.offsetTop;
             });
         }
 
@@ -457,25 +464,24 @@
             });
         }
 
-        // The light image first; the detailed one (about 100 MB) only when it is switched on
+        // The light image first, sharp tiles of the visible part on top of it
         async loadMapImages(mapId, token) {
-            const wanted = this.layers.hd ? 'high' : 'low';
-            if (this.mapKey === `${mapId}-${wanted}`) return;
-            // Nothing is remembered for a failed download, so the next match tries again
-            const show = (img, key) => { this.mapImg = img; this.mapKey = img ? key : ''; this.render(); };
-            if (!this.mapKey || !this.mapKey.startsWith(`${mapId}-`) || wanted === 'low') {
-                const low = await this.loadImage(this.source.mapUrl(mapId, 'low'));
-                if (token !== this.loadToken) return;
-                show(low, `${mapId}-low`);
-            }
-            if (wanted === 'high') {
-                const load = this.hdLoading = this.loadImage(this.source.mapUrl(mapId, 'high'));
-                this.notice();
-                load.then((img) => {
-                    if (this.hdLoading === load) { this.hdLoading = null; this.notice(); }
-                    if (img && this.layers.hd && (token === this.loadToken || (this.mapKey || '').startsWith(`${mapId}-`))) show(img, `${mapId}-high`);
-                });
-            }
+            if (this.mapKey === mapId) return;
+            const low = await this.loadImage(this.source.mapUrl(mapId, 'low'));
+            if (token !== this.loadToken) return;
+            const url = PubgData.tilesUrl(mapId);
+            this.mapImg = low; this.mapKey = low ? mapId : ''; // a failed download is tried again with the next match
+            this.tiles = url ? new PubgTiles.TileLayer(url, () => { if (this.mapKey === mapId) this.render(); }, () => this.loadFullMap(mapId)) : null;
+            this.render();
+        }
+
+        // No tiles (the site with them is not reachable): the local server has the whole detailed image
+        async loadFullMap(mapId) {
+            if (this.source.mode !== 'server' || this.mapKey !== mapId) return;
+            this.hdLoading = mapId; this.notice();
+            const img = await this.loadImage(this.source.mapUrl(mapId, 'high'));
+            if (this.hdLoading === mapId) { this.hdLoading = null; this.notice(); }
+            if (img && this.mapKey === mapId) { this.mapImg = img; this.render(); }
         }
 
         // --- Squad and player panels ---
@@ -639,7 +645,7 @@
 
         view() {
             const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-            if (matchMedia('(max-width: 900px)').matches) return { w, h: h - 56, cx: w / 2, cy: h / 2 + 28 }; // only the zone clock lies on the map of a phone
+            if (matchMedia('(max-width: 900px)').matches) { const top = $('main').dataset.view === 'map' ? 56 : 0; return { w, h: h - top, cx: w / 2, cy: (h + top) / 2 }; } // only the zone clock lies on the map of a phone
             // The free part between the panels
             const size = (q, side) => { const el = document.querySelector(q); return el && el.offsetWidth ? el[side] + 20 : 0; };
             const left = size('.left', 'offsetWidth') || size('.review', 'offsetWidth'), right = size('.side', 'offsetWidth'), bottom = size('.tape', 'offsetHeight'), top = 76;
@@ -668,7 +674,7 @@
             for (const q of pts) { minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y); }
             const pad = this.mapUnits * 0.04;
             const free = this.view();
-            this.scale = Math.min(free.w / this.px(maxX - minX + pad * 2), free.h / this.px(maxY - minY + pad * 2), 12);
+            this.scale = Math.min(free.w / this.px(maxX - minX + pad * 2), free.h / this.px(maxY - minY + pad * 2), 8);
             this.center({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 });
         }
 
@@ -850,7 +856,9 @@
             const size = WORLD * this.scale;
             ctx.fillStyle = '#1b202b';
             ctx.fillRect(this.offsetX, this.offsetY, size, size);
+            ctx.imageSmoothingQuality = 'high';
             if (this.mapImg) ctx.drawImage(this.mapImg, this.offsetX, this.offsetY, size, size);
+            if (this.tiles) this.tiles.draw(ctx, size, this.offsetX, this.offsetY, w, h, window.devicePixelRatio || 1);
             if (this.heat.image) ctx.drawImage(this.heat.image, this.offsetX, this.offsetY, size, size);
 
             if ($('main').dataset.view === 'review') { this.review.draw(ctx); return; }
@@ -1050,15 +1058,17 @@
                 ctx.fillStyle = '#a7afc0'; ctx.fillText(String(i + 1), x(p.t) + 7, 8);
             });
             // Fights close to each other stand side by side
-            let edge = -Infinity;
-            for (const e of this.player().timeline) {
-                if (e.t === null) continue;
-                edge = Math.max(x(e.t), edge + 19);
-                ctx.save(); ctx.translate(clamp(edge, 11, w - 11), bottom - 14); ctx.scale(1.2, 1.2); (SYMBOLS[e.type] || SYMBOLS.DEATH)(ctx); ctx.restore();
+            const events = this.player().timeline.filter((e) => e.t !== null), room = w - 22;
+            const gap = Math.min(21, room / Math.max(1, events.length - 1)), at = events.map((e) => clamp(x(e.t), 11, w - 11));
+            for (let i = 1; i < at.length; i++) at[i] = Math.max(at[i], at[i - 1] + gap);
+            for (let i = at.length - 1, max = w - 11; i >= 0; i--, max -= gap) at[i] = Math.min(at[i], max);
+            for (const [i, e] of events.entries()) {
+                ctx.save(); ctx.translate(at[i], bottom - 14); ctx.scale(1.2, 1.2); (SYMBOLS[e.type] || SYMBOLS.DEATH)(ctx); ctx.restore();
             }
             if (this.time !== null) {
                 const px = clamp(x(this.time), 1, w - 1);
                 ctx.beginPath(); ctx.roundRect(px - 2, 12, 4, h - 12, 2); ctx.fillStyle = '#fff'; ctx.fill();
+                ctx.beginPath(); ctx.arc(clamp(px, 9, w - 9), 11, 8, 0, Math.PI * 2); ctx.fill();
             }
         }
     }

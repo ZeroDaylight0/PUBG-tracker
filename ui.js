@@ -19,7 +19,7 @@
         const d = new Date(m.created_at || NaN);
         return isNaN(d) ? String(m.date || '') : d.toLocaleString(I18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     }
-    const fmtDay = (m) => { const d = new Date(m.created_at || NaN); return isNaN(d) ? String(m.date || '').split(' ')[0] : d.toLocaleDateString(I18n.lang, { day: 'numeric', month: 'short' }); };
+    const fmtDay = (m, month = 'short') => { const d = new Date(m.created_at || NaN); return isNaN(d) ? String(m.date || '').split(' ')[0] : d.toLocaleDateString(I18n.lang, { day: 'numeric', month }); };
     const press = (buttons, on) => buttons.forEach((b) => b.setAttribute('aria-pressed', String(on(b))));
     // Segmented switch: options are [value, text]
     const seg = (attr, options, active) => `<div class="seg" role="group">${options.map(([v, text]) => `<button type="button" data-${attr}="${esc(v)}" aria-pressed="${v === active}">${esc(text)}</button>`).join('')}</div>`;
