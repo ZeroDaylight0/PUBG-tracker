@@ -24,6 +24,7 @@
         <div class="seg" role="group">
             <button type="button" data-view="map" aria-pressed="true" data-i18n="map"></button>
             <button type="button" data-view="stats" aria-pressed="false" data-i18n="matchStats"></button>
+            <button type="button" data-view="review" aria-pressed="false" data-i18n="review"></button>
         </div>
         <button type="button" id="langBtn" class="btn quiet" data-i18n="switchLang"></button>
     </header>
@@ -51,6 +52,12 @@
                     <button type="button" id="pageNext" class="btn quiet" data-i18n="next"></button>
                 </div>
             </div>
+            <details id="autoBox" class="auto" hidden>
+                <summary id="autoTitle"></summary>
+                <div id="autoList" class="auto-list"></div>
+                <p id="autoHint" class="muted"></p>
+                <button type="button" id="autoNow" class="btn"></button>
+            </details>
         </section>
 
         <section class="stage" aria-labelledby="matchTitle">
@@ -115,14 +122,20 @@
         </aside>
 
         <section id="stats" class="scroll stats glass"></section>
+        <aside id="review" class="panel review glass"></aside>
     </main>
 
     <script src="i18n.js"></script>
+    <script src="ui.js"></script>
     <script src="telemetry.js"></script>
+    <script src="seasons.js"></script>
     <script src="pubg-data.js"></script>
     <script src="heatmap.js"></script>
     <script src="replay.js"></script>
     <script src="stats.js"></script>
+    <script src="stats-view.js"></script>
+    <script src="review.js"></script>
+    <script src="review-view.js"></script>
     <script src="app.js"></script>
     <script src="glass.js"></script>
 </body>

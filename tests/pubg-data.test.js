@@ -58,7 +58,7 @@ test('demo matches: telemetry agrees with the match stats', () => {
         const events = json(m.telemetry);
         const ranks = Object.fromEntries(m.team_stats.map((t) => [t.name, t.rank]));
         const data = T.parse(events, m.team_stats.map((t) => t.name), { dictionaries, mapUnits: T.MAP_SIZES[m.map], eliminated: (n) => ranks[n] !== 1 });
-        assert.ok(data.phases.length >= 3, 'zone phases');
+        assert.ok(data.phases.length >= (m.duration > 800 ? 3 : 1), 'zone phases'); // a short match ends before the later circles
         assert.ok(data.planePath, 'plane path');
         for (const s of m.team_stats) {
             const p = data.players[s.name];

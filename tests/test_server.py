@@ -78,13 +78,16 @@ class ServerTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.db = Database.in_dir(self.tmp.name)
         self.fake = FakePubg(["m1", "m2", "m3d"])
+        self.jar = {}
         patches = [
             mock.patch.object(app, "DB", self.db),
             mock.patch.object(app, "API_KEY", SECRET),
             mock.patch.object(app, "api_get", side_effect=self.fake.api_get),
             mock.patch.object(app.SESSION, "get", side_effect=self.fake.session_get),
-            mock.patch.object(app, "MATCH_STORAGE", []),
+            mock.patch.object(app, "SEARCHES", app.SearchResults()),
             mock.patch.object(app, "PREFETCHER", mock.Mock()),
+            mock.patch.object(app, "UPDATER", app.AutoUpdater()),
+            mock.patch.object(app, "SEASONS", app.SeasonLoader()),
         ]
         for p in patches:
             p.start()
@@ -98,17 +101,23 @@ class ServerTest(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
-    def request(self, method, path, body=None, headers=None):
+    def request(self, method, path, body=None, headers=None, jar=None):
+        jar = self.jar if jar is None else jar  # one browser unless a test brings its own cookies
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         h = {"Host": f"127.0.0.1:{self.port}"}
         if body is not None:
             body = json.dumps(body).encode() if not isinstance(body, bytes) else body
             h["Content-Type"] = "application/json"
+        if jar:
+            h["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
         h.update(headers or {})
         conn.request(method, path, body=body, headers=h)
         res = conn.getresponse()
         data = res.read()
         conn.close()
+        if res.getheader("Set-Cookie"):
+            name, value = res.getheader("Set-Cookie").split(";")[0].split("=", 1)
+            jar[name] = value
         if res.getheader("Content-Encoding") == "gzip":
             data = gzip.decompress(data)
         self.assertNotIn(SECRET.encode(), data)  # the key never reaches the browser
@@ -179,6 +188,75 @@ class ServerTest(unittest.TestCase):
         self.assertIn("default-src 'self'", res.getheader("Content-Security-Policy"))
         self.assertEqual(json.loads(data), {"mode": "server", "api_key": True,
                                             "stored": {"matches": 0, "telemetry": 0, "players": 0}})
+
+    # --- several browsers -----------------------------------------------------
+    def test_every_browser_has_its_own_search(self):
+        one, two = {}, {}
+        body = {"nickname": "alpha", "platform": "steam", "count": 5}
+        res, _ = self.request("POST", "/start_analysis", body, jar=one)
+        self.assertIn("HttpOnly", res.getheader("Set-Cookie"))
+        self.assertIn("SameSite=Strict", res.getheader("Set-Cookie"))
+        self.request("POST", "/start_analysis", dict(body, count=1), jar=two)
+        self.assertNotEqual(one, two)
+
+        def ids(jar):
+            return [m["match_id"] for m in json.loads(self.request("GET", "/matches_list", jar=jar)[1])]
+        self.assertEqual((ids(one), ids(two), ids({"x": "y"})), (["m1", "m2", "m3d"], ["m1"], []))
+        # A second search keeps the cookie and replaces only the list of this browser
+        res, _ = self.request("POST", "/start_analysis", dict(body, count=2), jar=one)
+        self.assertIsNone(res.getheader("Set-Cookie"))
+        self.assertEqual((ids(one), ids(two)), (["m1", "m2"], ["m1"]))
+        # An id chosen by somebody else is not accepted
+        planted = {app.CLIENT_COOKIE: "planted"}
+        self.request("POST", "/start_analysis", body, jar=planted)
+        self.assertNotEqual(planted[app.CLIENT_COOKIE], "planted")
+
+    def test_old_searches_are_forgotten(self):
+        s = app.SearchResults(max_clients=2)
+        a, b = s.put(None, [1]), s.put(None, [2])
+        s.get(a)
+        c = s.put(None, [3])
+        self.assertEqual([s.get(x) for x in (a, b, c)], [[1], [], [3]])
+
+    # --- automatic updates ----------------------------------------------------
+    def test_auto_update_is_chosen_per_player(self):
+        self.search()
+        state = self.get_json("/api/auto_update")
+        self.assertEqual([(p["name"], p["auto_update"]) for p in state["players"]], [("Alpha", False)])
+        self.search(auto_update=True)
+        self.assertTrue(self.get_json("/api/auto_update")["players"][0]["auto_update"])
+        self.search()  # a search without the tick does not switch it off
+        self.assertTrue(self.get_json("/api/auto_update")["players"][0]["auto_update"])
+        res, data = self.request("POST", "/api/auto_update", {"account_id": "account.a", "on": False})
+        self.assertFalse(json.loads(data)["players"][0]["auto_update"])
+        for body, status in (({"account_id": "account.zzz", "on": True}, 404), ({"account_id": "a b", "on": True}, 400), ({"account_id": "account.a"}, 400)):
+            self.assertEqual(self.request("POST", "/api/auto_update", body)[0].status, status)
+        res, _ = self.request("POST", "/api/auto_update", {"account_id": "account.a", "on": True}, {"Origin": "https://evil.example"})
+        self.assertEqual(res.status, 403)
+
+    # --- squad review and seasons ---------------------------------------------
+    def test_review_has_landing_and_death_of_the_squad(self):
+        self.search()
+        app.ensure_telemetry("m1")
+        r = self.get_json("/api/review?account_id=account.a&map=Baltic_Main")
+        self.assertEqual((r["stored_matches"], r["missing_telemetry"], r["pending"], len(r["matches"])), (2, 1, 0, 1))
+        team = {p["name"]: p for p in r["matches"][0]["team"]}
+        self.assertEqual(set(team), {"Alpha", "Bravo"})
+        points = heatmap.extract_points(self.db.get_telemetry("m1"), {"account_id": "account.a", "name": "Alpha"})
+        self.assertEqual((team["Alpha"]["landing"], team["Alpha"]["death"]), (points["landing"][0], (points["deaths"] or [None])[-1]))
+        self.get_json("/api/review?account_id=account.a&map=Mars", 400)
+
+    def test_review_works_in_parts(self):
+        self.search()
+        for mid in ("m1", "m2"):
+            app.ensure_telemetry(mid)
+        first = app.review_for("account.a", "Baltic_Main", seconds=0)
+        self.assertEqual((len(first["matches"]), first["pending"]), (1, 1))
+        self.assertEqual(app.review_for("account.a", "Baltic_Main", seconds=0)["pending"], 0)
+
+    def test_player_matches_name_the_teammates(self):
+        self.search()
+        self.assertEqual(self.get_json("/api/player_matches?account_id=account.a")[0]["mates"], ["Bravo"])
 
     # --- telemetry ----------------------------------------------------------
     def test_telemetry_downloaded_once_then_served_from_db(self):

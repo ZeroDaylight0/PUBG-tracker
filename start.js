@@ -41,14 +41,14 @@
             if (!key) throw new Error(t('errKey'));
             PubgData.apiKey.set(key, $('rememberKey').checked);
             const matches = await PubgData.loadMatchesDirect({ key, nickname, platform, count });
-            if (!PubgData.saveSession(matches, false)) throw new Error(t('errStorage'));
+            if (!PubgData.saveSession(matches, false, platform)) throw new Error(t('errStorage'));
             return;
         }
         let result;
         try {
             const res = await fetch('start_analysis', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ nickname, platform, count }),
+                body: JSON.stringify({ nickname, platform, count, auto_update: $('autoUpdate').checked }),
             });
             result = await res.json();
         } catch (e) {
@@ -88,6 +88,7 @@
         storedCount = info && info.stored ? Number(info.stored.matches) || 0 : 0;
         $('storedBtn').hidden = !storedCount;
         $('storedBtn').textContent = t('browse', { n: storedCount });
+        $('autoGroup').hidden = mode !== 'server';
         $('browserNote').hidden = $('keyGroup').hidden = mode !== 'browser';
         if (mode === 'browser') {
             $('apiKey').value = PubgData.apiKey.get();

@@ -7,8 +7,10 @@ is stored here. History keeps growing past what the API still knows about.
 Tables (see MIGRATIONS for the exact schema):
   matches        one row per match (match id is the primary key)
   participants   per-player stats, unique per (match_id, account_id)
-  players        players that were searched ("tracked" players)
+  players        players that were searched ("tracked" players) and their automatic updates
   telemetry      filtered telemetry events, gzip-compressed JSON, one row per match
+  season_lists   seasons of a platform, as the PUBG API lists them
+  season_stats   official stats of a player per season; finished seasons are kept for good
   heatmap_points per (match, player) heatmap points, cached from telemetry
 
 All queries are parameterized. Connections are short-lived (one per call), so
@@ -97,9 +99,29 @@ MIGRATION_2 = """
 
 MIGRATION_3 = "\n".join(f"ALTER TABLE participants ADD COLUMN {f} INTEGER;" for f in EXTRA_FIELDS)
 
+# Automatic updates of chosen players, season statistics
+MIGRATION_4 = """
+        ALTER TABLE players ADD COLUMN auto_update INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE players ADD COLUMN updated_at TEXT;
+        ALTER TABLE players ADD COLUMN update_error TEXT;
+        CREATE TABLE season_lists (
+            shard      TEXT PRIMARY KEY,
+            data       TEXT NOT NULL,
+            fetched_at TEXT NOT NULL
+        );
+        CREATE TABLE season_stats (
+            account_id TEXT NOT NULL,
+            season_id  TEXT NOT NULL,
+            data       TEXT NOT NULL,
+            is_final   INTEGER NOT NULL DEFAULT 0,
+            fetched_at TEXT NOT NULL,
+            PRIMARY KEY (account_id, season_id)
+        );
+"""
+
 # Schema version N = MIGRATIONS[:N] applied (stored in PRAGMA user_version).
 # Append new migrations at the end; never edit one that has shipped.
-MIGRATIONS = (MIGRATION_1, MIGRATION_2, MIGRATION_3)
+MIGRATIONS = (MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4)
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -216,6 +238,18 @@ class Database:
                 (account_id, name, shard, utc_now()),
             )
 
+    def set_auto_update(self, account_id, on):
+        """False if this player was never searched."""
+        with self.write_lock, self.connect() as conn:
+            return conn.execute("UPDATE players SET auto_update = ?, update_error = NULL WHERE account_id = ?",
+                                (int(bool(on)), account_id)).rowcount > 0
+
+    def save_update(self, account_id, error=None):
+        """Result of an automatic update. A failed one keeps the time of the last good one."""
+        with self.write_lock, self.connect() as conn:
+            conn.execute("UPDATE players SET updated_at = CASE WHEN ? IS NULL THEN ? ELSE updated_at END, "
+                         "update_error = ? WHERE account_id = ?", (error, utc_now(), error, account_id))
+
     def save_telemetry(self, match_id, events):
         blob, raw_size = compress_events(events)
         with self.write_lock, self.connect() as conn:
@@ -274,6 +308,52 @@ class Database:
                                (match_id, account_id)).fetchone()
         return json.loads(row["data"]) if row else None
 
+    def get_season_list(self, shard):
+        """(seasons, fetched_at) or None."""
+        with self.connect() as conn:
+            row = conn.execute("SELECT data, fetched_at FROM season_lists WHERE shard = ?", (shard,)).fetchone()
+        return (json.loads(row["data"]), row["fetched_at"]) if row else None
+
+    def save_season_list(self, shard, seasons):
+        with self.write_lock, self.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO season_lists (shard, data, fetched_at) VALUES (?, ?, ?)",
+                         (shard, json.dumps(seasons, separators=(",", ":")), utc_now()))
+
+    def get_season_stats(self, account_id):
+        """{season_id: {"data", "is_final", "fetched_at"}}"""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT season_id, data, is_final, fetched_at FROM season_stats WHERE account_id = ?",
+                                (account_id,)).fetchall()
+        return {r["season_id"]: {"data": json.loads(r["data"]), "is_final": bool(r["is_final"]),
+                                 "fetched_at": r["fetched_at"]} for r in rows}
+
+    def save_season_stats(self, account_id, season_id, data, is_final):
+        with self.write_lock, self.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO season_stats (account_id, season_id, data, is_final, fetched_at) "
+                         "VALUES (?, ?, ?, ?, ?)",
+                         (account_id, season_id, json.dumps(data, separators=(",", ":")), int(is_final), utc_now()))
+
+    def shard_of(self, account_id):
+        """Platform of a searched player, or of anybody seen in a stored match."""
+        with self.connect() as conn:
+            row = (conn.execute("SELECT shard FROM players WHERE account_id = ?", (account_id,)).fetchone()
+                   or conn.execute("SELECT m.shard FROM participants p JOIN matches m ON m.match_id = p.match_id "
+                                   "WHERE p.account_id = ? ORDER BY m.created_at DESC LIMIT 1", (account_id,)).fetchone())
+        return row[0] if row else None
+
+    def tracked_players(self, auto_only=False):
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT account_id, name, shard, auto_update, updated_at, update_error FROM players "
+                + ("WHERE auto_update = 1 " if auto_only else "") + "ORDER BY last_search DESC").fetchall()
+        return [dict(r, auto_update=bool(r["auto_update"])) for r in rows]
+
+    def missing_matches(self, match_ids):
+        """Those of match_ids that are not stored yet, in the same order."""
+        with self.connect() as conn:
+            return [m for m in match_ids
+                    if conn.execute("SELECT 1 FROM matches WHERE match_id = ?", (m,)).fetchone() is None]
+
     def matches_without_telemetry(self, match_ids):
         with self.connect() as conn:
             stored = {r[0] for r in conn.execute(
@@ -324,7 +404,7 @@ class Database:
         return {"players": [dict(r) for r in players], "maps": maps, "modes": modes}
 
     def player_matches(self, account_id, limit=1000):
-        """Stats of one player in every stored match, newest first."""
+        """Stats of one player and the names of the teammates in every stored match, newest first."""
         with self.connect() as conn:
             rows = conn.execute(
                 "SELECT m.match_id, m.map_id AS map, m.game_mode AS mode, m.created_at, p.account_id, p.name, "
@@ -332,7 +412,13 @@ class Database:
                 " FROM participants p JOIN matches m ON m.match_id = p.match_id "
                 "WHERE p.account_id = ? ORDER BY m.created_at DESC, m.match_id LIMIT ?",
                 (account_id, int(limit))).fetchall()
-        return [dict(r) for r in rows]
+            mates = {}
+            for match_id, name in conn.execute(
+                    "SELECT o.match_id, o.name FROM participants p JOIN participants o "
+                    "ON o.match_id = p.match_id AND o.roster_id = p.roster_id AND o.account_id <> p.account_id "
+                    "WHERE p.account_id = ? ORDER BY o.name", (account_id,)):
+                mates.setdefault(match_id, []).append(name)
+        return [dict(r, mates=mates.get(r["match_id"], [])) for r in rows]
 
     def has_map(self, map_id):
         with self.connect() as conn:

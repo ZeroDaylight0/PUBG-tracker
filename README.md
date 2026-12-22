@@ -15,8 +15,10 @@ Local PUBG match analyzer built around an interactive tactical map. Search a
 player, load recent matches, select a squad member and review movement,
 combat events and key statistics in one focused interface.
 
-Built with Python, the official PUBG API and a lightweight browser UI. The
-API key stays on the local machine and is never sent to the browser.
+Built with Python, the official PUBG API and a lightweight browser UI. When you
+run it yourself, the API key stays with the local server and never reaches the
+browser. In the [live demo](#live-demo) there is no server: you type the key into the
+page, and it is sent from your browser to `api.pubg.com` only.
 
 ## Features
 
@@ -24,8 +26,15 @@ API key stays on the local machine and is never sent to the browser.
   players, the closing blue zone, the white circle, care packages, kill lines and a kill feed.
 - **Match timeline** under the map: players alive, every new circle and what the selected player did.
   Drag it, or use the keyboard (Space, ← →, Home, End, Esc for the whole match).
-- **Player statistics** over all loaded or stored matches: wins, top 10, K/D, average damage, a
-  match-by-match chart, tables by map and by mode.
+- **Automatic updates**: tick a player and new matches are stored every few hours, so the
+  history has no gaps.
+- **Player statistics** over all loaded or stored matches: a verdict on whether you play better or worse
+  than before, wins, top 10, K/D, average damage, a match-by-match chart, tables by map, mode and
+  teammate, best matches.
+- **Seasons**: official statistics of past seasons side by side, normal and ranked, with ranks, points
+  and the change from season to season.
+- **Squad review**: which landings end with the best places, where and when the squad dies,
+  over all matches on a map.
 - **Match details**: damage, hits and kills by weapon, damage taken, bot kills, heals, boosts,
   distance on foot and in vehicles, and the player's place in the lobby.
 - **Lobby**: every team and player of the match, by place or by damage. Bots are marked.
@@ -91,10 +100,15 @@ or extra package is needed (Python's built-in `sqlite3`).
 - **How history accumulates**: the PUBG API only keeps matches for about
   **14 days** and returns a player's latest matches. Each search adds the new
   ones to the database; matches already stored are read from disk instead of
-  the API, and their telemetry is never downloaded again. Search a player
-  regularly (for example every week) and their history grows to hundreds of
-  matches. Repeated searches never create duplicates (the match id is the
+  the API, and their telemetry is never downloaded again. Repeated searches never create duplicates (the match id is the
   primary key and stats are unique per match and player).
+- **Automatic updates**: tick *Keep storing new matches of this player* before a
+  search, or tick the player under the match list. While the tracker is running it asks for
+  their new matches every 3 hours (`--update-hours`) and stores all of them, not only the
+  latest 20. After a pause it catches up at the next start, so nothing is lost as long as it
+  runs at least once in 14 days.
+- **Season statistics** are loaded when you open *Statistics*. Finished seasons are kept in the
+  database. The PUBG API allows 10 requests a minute by default, so older seasons appear one after another.
 - **Telemetry** of new matches is downloaded in the background right after a
   search, so heatmaps over old matches keep working after the CDN copy is
   gone.
@@ -112,6 +126,7 @@ or extra package is needed (Python's built-in `sqlite3`).
 | Start screen | ![Start screen](docs/images/start-screen.jpg) |
 | Tactical map | ![Tactical map](docs/images/tactical-map.jpg) |
 | Statistics | ![Statistics](docs/images/statistics.jpg) |
+| Squad review | ![Squad review](docs/images/squad-review.jpg) |
 
 ## Requirements
 
@@ -131,6 +146,27 @@ The API has rate limits. Use the application responsibly and follow the
 current PUBG API terms and documentation.
 
 ## Installation and configuration
+
+### Windows without Python
+
+Download `PUBG-Tracker.exe` from the [releases](https://github.com/ZeroDaylight0/PUBG-tracker/releases)
+and start it from a folder of its own. It asks for the API key once and keeps the key (`.env`), the match
+database (`storage/`) and the maps next to itself. The file is not signed, so Windows may show a warning at
+the first start.
+
+### Docker
+
+```bash
+echo "PUBG_API_KEY=YOUR_PUBG_API_KEY" > .env
+docker compose up -d
+```
+
+The tracker is then at [`http://localhost:8000`](http://localhost:8000) on the same computer, starts again
+after a reboot and keeps updating the ticked players. Matches and maps are in the `tracker-data` volume.
+To open it to a trusted network, change the port mapping in `compose.yml` and set
+`PUBG_TRACKER_ALLOWED_HOSTS`.
+
+### Python
 
 Install dependencies:
 
@@ -163,6 +199,8 @@ Options (command line or environment):
 | `--port` | `PORT` | `8000` |
 | `--host` | `PUBG_TRACKER_HOST` | `127.0.0.1` (this computer only) |
 | `--data-dir` | `PUBG_TRACKER_DATA_DIR` | `./storage` |
+| `--update-hours` | `PUBG_TRACKER_UPDATE_HOURS` | `3` (`0` turns automatic updates off) |
+| | `PUBG_TRACKER_MAPS_DIR` | `./maps` |
 | `--no-browser` | `PUBG_TRACKER_NO_BROWSER=1` | opens a browser |
 | | `PUBG_TRACKER_ALLOWED_HOSTS` | `localhost,127.0.0.1,::1` |
 
@@ -179,7 +217,8 @@ keep it on a trusted network or behind a reverse proxy with authentication.
    the *Stored* tab.
 5. Select a squad member to draw their route and events on the map.
 6. Use the right panel for the combat log, player details and the lobby.
-7. Press play to watch the match, or open **Statistics** for all matches of the player.
+7. Press play to watch the match, open **Statistics** for all matches and seasons of the player, or
+   **Squad review** for landings and deaths on this map.
 8. Turn on the **Heatmap** and pick layers and scope.
 
 The *Detailed map* layer downloads the official high-resolution map (about 100 MB per map). The
@@ -199,7 +238,12 @@ PUBG-tracker/
 ├── glass.js               # Lens effect on the edges of the glass panels
 ├── i18n.js                # Interface texts in English and Russian
 ├── replay.js              # Positions, zones and kill feed at any second
-├── stats.js               # Statistics over several matches
+├── stats.js               # Statistics over several matches, comparison with earlier ones
+├── seasons.js             # Official season statistics
+├── stats-view.js          # Statistics view
+├── review.js              # Squad review: landings and deaths as places
+├── review-view.js         # Squad review view
+├── ui.js                  # Helpers shared by the views
 ├── telemetry.js           # Telemetry parser (kills, knocks, deaths, zones)
 ├── pubg-data.js           # Data sources: local server, browser (API key), demo
 ├── demo/                  # Sample matches for the live demo
@@ -208,6 +252,7 @@ PUBG-tracker/
 ├── tests/                 # Python and Node tests
 ├── start.bat              # Windows launcher
 ├── start.sh               # Linux/macOS launcher
+├── Dockerfile, compose.yml # Docker image
 ├── requirements.txt       # Python dependencies
 ├── requirements-dev.txt   # Test dependencies (pytest)
 ├── docs/images/          # Project screenshots
@@ -237,8 +282,9 @@ Browser → Local Python proxy :8000
                        └── PUBG map assets: local cache in maps/
 ```
 
-The browser never receives the API key. The local Python process makes
-authenticated requests to the PUBG API.
+With the local server the browser never receives the API key: the Python process makes the
+authenticated requests. The live demo has no server, so there the key is in the browser. Every
+browser has its own list of latest matches (a random cookie), and the match database is shared.
 
 ## Security
 
@@ -263,6 +309,8 @@ authenticated requests to the PUBG API.
   it has been downloaded and cached in `maps/`.
 - Matches stored by an older version have no weapon damage, heals or boosts: those
   numbers are hidden, and the PUBG API can only be asked again within 14 days.
+- Season statistics and ranks come from the PUBG API as they are; seasons of 2018 before the
+  current numbering are left out.
 - The server has no user accounts; it is meant for your own PC or a trusted
   network, not public hosting.
 - The browser-only mode (GitHub Pages) has no database: its heatmap covers
