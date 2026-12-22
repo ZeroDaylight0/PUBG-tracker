@@ -226,8 +226,8 @@ keep it on a trusted network or behind a reverse proxy with authentication.
    **Review** for landings and deaths on this map.
 8. Turn on the heatmap (the flame button) and pick layers and scope.
 
-The *Detailed map* layer downloads the official high-resolution map (about 100 MB per map). The
-local server caches it on disk, so it is on by default there and off in the live demo.
+The map is sharp at every zoom level: only the visible part is loaded, in small tiles cut from the
+official 8192 px maps by `tools/make_tiles.py` when the live demo is published.
 
 ## Project structure
 
@@ -249,11 +249,13 @@ PUBG-tracker/
 ├── compare-view.js        # Comparison view
 ├── review.js              # Squad review: landings and deaths as places
 ├── review-view.js         # Squad review view
+├── tiles.js               # Loads the visible part of the detailed map
 ├── ui.js                  # Helpers shared by the views
 ├── telemetry.js           # Telemetry parser (kills, knocks, deaths, zones)
 ├── pubg-data.js           # Data sources: local server, browser (API key), demo
 ├── demo/                  # Sample matches for the live demo
 ├── tools/make_demo.py     # Generates demo/
+├── tools/make_tiles.py    # Cuts the detailed maps into tiles for the live demo
 ├── data/                  # Weapon and damage-type name dictionaries
 ├── tests/                 # Python and Node tests
 ├── start.bat              # Windows launcher
@@ -310,9 +312,8 @@ browser has its own list of latest matches (a random cookie), and the match data
   retried after the `Retry-After` delay).
 - The PUBG API keeps matches for about 14 days: anything older exists only in
   your local database.
-- Map assets can be large and are downloaded on first use: a light preview is
-  shown immediately and the high-resolution map (~100 MB) replaces it once
-  it has been downloaded and cached in `maps/`.
+- The local server takes the map tiles from the live demo site and caches them in `maps/`. If the
+  site is not reachable, it downloads the whole detailed map (~100 MB) from PUBG instead.
 - Matches stored by an older version have no weapon damage, heals or boosts: those
   numbers are hidden, and the PUBG API can only be asked again within 14 days.
 - Season statistics and ranks come from the PUBG API as they are; seasons of 2018 before the

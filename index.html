@@ -82,6 +82,7 @@
                         </div>
                     </details>
                 </div>
+                <div class="cols" aria-hidden="true"><span data-i18n="kills"></span><span data-i18n="damage"></span><span></span></div>
                 <div id="matchList" class="list"></div>
                 <div id="storedList" class="list" hidden></div>
                 <div class="pager" id="pager" hidden>
@@ -121,7 +122,6 @@
                         <label><input type="checkbox" data-layer="plane"><span data-i18n="planePath"></span></label>
                         <label><input type="checkbox" data-layer="others"><span data-i18n="others"></span></label>
                         <label><input type="checkbox" data-layer="follow"><span data-i18n="follow"></span></label>
-                        <label><input type="checkbox" data-layer="hd"><span><span data-i18n="hdMap"></span> <small data-i18n="hdHint"></small></span></label>
                         <div id="legend" class="legend"></div>
                     </div>
                 </details>
@@ -150,7 +150,7 @@
         <div class="tape">
             <button type="button" id="playBtn" class="play"><svg class="icon"><use href="#i-play"/></svg></button>
             <div class="clock"><output id="clock">0:00</output><small id="clockSub"></small></div>
-            <div id="tapeTrack" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" data-i18n-label="timeline"><canvas id="tapeCanvas"></canvas></div>
+            <div id="tapeTrack" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" data-i18n-label="timeline"><canvas id="tapeCanvas"></canvas><span id="tapeTip" class="tape-tip" aria-hidden="true" hidden><b></b></span></div>
             <button type="button" id="wholeBtn" class="btn" data-i18n="wholeMatch" hidden></button>
             <select id="speed" data-i18n-label="speed"><option value="5">5×</option><option value="10">10×</option><option value="20" selected>20×</option><option value="40">40×</option><option value="80">80×</option></select>
         </div>
@@ -165,6 +165,7 @@
     <script src="telemetry.js"></script>
     <script src="seasons.js"></script>
     <script src="pubg-data.js"></script>
+    <script src="tiles.js"></script>
     <script src="heatmap.js"></script>
     <script src="replay.js"></script>
     <script src="stats.js"></script>

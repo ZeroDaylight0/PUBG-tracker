@@ -23,6 +23,8 @@
         low: (n) => `https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Maps/${n}_Low_Res.png`,
         high: (n) => `https://media.githubusercontent.com/media/pubg/api-assets/master/Assets/Maps/${n}_High_Res.png`,
     };
+    // Folder with the tiles of the detailed map (tiles.js), next to the page
+    const tilesUrl = (map) => (MAP_ASSETS[map] ? `tiles/${MAP_ASSETS[map]}/` : '');
     // Telemetry may only come from the official CDN (or the bundled demo files)
     const TELEMETRY_URL = /^(https:\/\/telemetry-cdn\.pubg\.com\/[^\s]*|demo\/telemetry-\d+\.json)$/;
     const STORE_KEY = 'pubgTrackerSession';
@@ -401,7 +403,7 @@
     };
 
     return {
-        MAP_NAMES, MAP_ASSETS, TELEMETRY_URL, PubgApiError, summarizeMatch, participantStats, formatDate, loadMatchesDirect,
+        MAP_NAMES, MAP_ASSETS, tilesUrl, TELEMETRY_URL, PubgApiError, summarizeMatch, participantStats, formatDate, loadMatchesDirect,
         ServerSource, BrowserSource, SeasonLoader, serverInfo, detectMode, getSource, saveSession, clearSession, loadDemo, apiKey, listItem,
     };
 });

@@ -364,6 +364,23 @@ class ServerTest(unittest.TestCase):
             self.assertEqual((res.status, res.getheader("Content-Type")), (200, ctype), path)
             self.assertTrue(data, path)
 
+    def test_map_tiles(self):
+        tile = b"RIFF\x00\x00\x00\x00WEBPdata"
+        good, bad = mock.Mock(ok=True, content=tile), mock.Mock(ok=False, content=b"not found")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(app, "MAPS_DIR", Path(tmp)), \
+                mock.patch.dict(app.TILE_ERRORS, clear=True), mock.patch.object(app.SESSION, "get", return_value=good) as get:
+            for _ in range(2):  # the second one comes from the disk
+                res, body = self.request("GET", "/tiles/Sanhok_Main/3/7_0.webp")
+                self.assertEqual((res.status, res.getheader("Content-Type"), body), (200, "image/webp", tile))
+            self.assertEqual(get.call_count, 1)
+            for path in ("Sanhok_Main/3/8_0", "Nowhere/1/0_0", "Sanhok_Main/5/0_0", "../1/0_0"):
+                self.assertEqual(self.request("GET", f"/tiles/{path}.webp")[0].status, 404, path)
+            self.assertEqual(get.call_count, 1)
+            get.return_value = bad
+            for x in (0, 1):  # after a failure the site is left alone for a while
+                self.assertEqual(self.request("GET", f"/tiles/Taego_Main/1/{x}_0.webp")[0].status, 404)
+            self.assertEqual(get.call_count, 2)
+
     def test_every_local_file_of_the_pages_is_served(self):
         for page in ("index.html", "start.html"):
             html = (ROOT / page).read_text(encoding="utf-8")
