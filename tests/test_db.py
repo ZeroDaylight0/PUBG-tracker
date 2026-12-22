@@ -97,11 +97,16 @@ class MigrationTest(TempDbTest):
         old.path, old.write_lock = path, __import__("threading").Lock()
         old.migrate(target=1)
         self.assertEqual(old.version(), 1)
-        old.save_match(app.normalize_match(fixture_match()), "steam")
+        with old.connect() as conn:
+            conn.execute("INSERT INTO matches (match_id, shard, map_id, fetched_at) VALUES ('m1', 'steam', 'Baltic_Main', 'x')")
+            conn.execute("INSERT INTO participants (match_id, account_id, name, kills) VALUES ('m1', 'account.a', 'Alpha', 3)")
 
         upgraded = dbmod.Database(path)
         self.assertEqual(upgraded.version(), dbmod.SCHEMA_VERSION)
         self.assertEqual(upgraded.counts()["matches"], 1)
+        # Stats that were not stored back then are unknown, not zero
+        me = upgraded.get_match("m1")["participants"][0]
+        self.assertEqual((me["kills"], me["heals"], me["walk"]), (3, None, None))
         upgraded.save_heat_points("m1", "account.a", {"kills": [[1, 2]]})
         self.assertEqual(upgraded.get_heat_points("m1", "account.a"), {"kills": [[1, 2]]})
 
@@ -166,6 +171,19 @@ class HistoryTest(TempDbTest):
         rows = self.db.player_matches_on_map("account.a", "Baltic_Main")
         self.assertEqual(len(rows), 12)
         self.assertIn(("m01", True, "Alpha"), rows)
+
+
+class SlimTelemetryTest(unittest.TestCase):
+    def test_damage_events_keep_only_what_the_ui_needs(self):
+        char = {"name": "A", "teamId": 1, "accountId": "account.a", "health": 50, "location": {"x": 1, "y": 2, "z": 3}}
+        event = {"_T": "LogPlayerTakeDamage", "_D": "2026-01-01T00:00:00Z", "attackId": 7, "attacker": char, "victim": None,
+                 "damage": 12.5, "damageReason": "HeadShot", "damageTypeCategory": "Damage_Gun",
+                 "damageCauserName": "WeapHK416_C", "isThroughPenetrableWall": False, "common": {}}
+        blob, _ = dbmod.compress_events([event, {"_T": "LogItemEquip"}])
+        self.assertEqual(dbmod.decompress_events(blob), [{
+            "_T": "LogPlayerTakeDamage", "_D": "2026-01-01T00:00:00Z", "damage": 12.5, "damageReason": "HeadShot",
+            "damageTypeCategory": "Damage_Gun", "damageCauserName": "WeapHK416_C",
+            "attacker": {"name": "A", "teamId": 1, "accountId": "account.a"}}])
 
 
 if __name__ == "__main__":

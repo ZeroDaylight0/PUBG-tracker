@@ -17,6 +17,8 @@ test('summarizeMatch matches the Python server output', () => {
     assert.deepStrictEqual([a.kills, a.knocks, a.damage, a.dist], [3, 4, 413, 3000]);
     assert.deepStrictEqual([m.map_name, m.date, m.rank, m.players], ['Erangel', '30.10 12:34', 5, 3]);
     assert.ok(m.telemetry.startsWith('https://telemetry-cdn.pubg.com/'));
+    assert.deepStrictEqual(m.lobby.map((t) => [t.rank, t.mine, t.players.map((p) => p.name)]), [[1, false, ['Enemy']], [5, true, ['Bravo', 'Alpha']]]);
+    assert.deepStrictEqual([a.walk, a.ride, a.heals], [2000, 1000, null]); // a stat the API did not send stays unknown
 });
 
 test('loadMatchesDirect calls the PUBG API with the key and readable errors', async () => {
@@ -56,7 +58,7 @@ test('demo matches: telemetry agrees with the match stats', () => {
         const events = json(m.telemetry);
         const ranks = Object.fromEntries(m.team_stats.map((t) => [t.name, t.rank]));
         const data = T.parse(events, m.team_stats.map((t) => t.name), { dictionaries, mapUnits: T.MAP_SIZES[m.map], eliminated: (n) => ranks[n] !== 1 });
-        assert.ok(data.phases.length >= 5, 'zone phases');
+        assert.ok(data.phases.length >= 3, 'zone phases');
         assert.ok(data.planePath, 'plane path');
         for (const s of m.team_stats) {
             const p = data.players[s.name];
@@ -119,11 +121,13 @@ test('browser source aggregates the heatmap over session matches on the same map
     const fake = async (url) => { fetched.push(url); return { ok: true, status: 200, json: async () => json(url) }; };
     const player = { name: 'DemoPlayer', account_id: '' };
     const res = await withFetch(fake, () => src.heatmapAll(matches[0], player, H.extractPoints));
-    assert.strictEqual(res.matches, 2); // two Erangel matches, Miramar is skipped
-    const single = H.extractPoints(json(matches[0].telemetry), player);
-    assert.strictEqual(res.layers.landing.length, 2 * single.landing.length);
-    assert.strictEqual(res.layers.kills.length, 2 * single.kills.length);
+    const same = [...matches, extra].filter((m) => m.map === matches[0].map); // other maps are skipped
+    assert.ok(same.length < matches.length + 1);
+    assert.strictEqual(res.matches, same.length);
+    const each = same.map((m) => H.extractPoints(json(m.telemetry), player));
+    assert.strictEqual(res.layers.landing.length, each.reduce((n, p) => n + p.landing.length, 0));
+    assert.strictEqual(res.layers.kills.length, each.reduce((n, p) => n + p.kills.length, 0));
     // Second call is served from the cache
     await withFetch(fake, () => src.heatmapAll(matches[0], player, H.extractPoints));
-    assert.strictEqual(fetched.length, 2);
+    assert.strictEqual(fetched.length, same.length);
 });

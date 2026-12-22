@@ -84,6 +84,33 @@ test('zone phases and plane path', () => {
     assert.notDeepStrictEqual(data.planePath.start, data.planePath.end);
 });
 
+test('the white circle is poisonGasWarning, the blue one safetyZone', () => {
+    const periodic = (min, blueR, whiteR) => ({ _T: 'LogGameStatePeriodic', _D: `2026-01-01T00:0${min}:00Z`, gameState: {
+        safetyZonePosition: { x: 400000, y: 400000 }, safetyZoneRadius: blueR,
+        poisonGasWarningPosition: { x: whiteR ? 300000 : 0, y: whiteR ? 300000 : 0 }, poisonGasWarningRadius: whiteR } });
+    const events = [{ _T: 'LogMatchStart', _D: '2026-01-01T00:00:00Z' },
+        // No white circle yet, then the blue one closes for three samples, then a new white circle
+        periodic(0, 580000, 0), periodic(1, 580000, 200000), periodic(2, 450000, 200000), periodic(3, 300000, 200000), periodic(4, 200000, 90000)];
+    const { phases } = T.parse(events, [], {});
+    assert.deepStrictEqual(phases.map((p) => [p.t, p.white.r, p.blue.r]), [[60, 200000, 580000], [240, 90000, 200000]]);
+});
+
+test('weapon damage, bots and repeated deaths', () => {
+    const ch = (n, team, id) => ({ name: n, teamId: team, accountId: id || `account.${n}`, location: { x: 5, y: 5, z: 0 } });
+    const hit = (a, v, damage, reason) => ({ _T: 'LogPlayerTakeDamage', _D: '2026-01-01T00:01:00Z', attacker: a, victim: v, damage, damageReason: reason, damageCauserName: 'WeapHK416_C', damageTypeCategory: 'Damage_Gun' });
+    const kill = (min, k, v) => ({ _T: 'LogPlayerKillV2', _D: `2026-01-01T00:0${min}:00Z`, killer: k, victim: v, killerDamageInfo: { damageCauserName: 'WeapHK416_C', damageTypeCategory: 'Damage_Gun' } });
+    const me = ch('Alpha', 1), mate = ch('Bravo', 1), bot = ch('Bot', 2, 'ai.17'), foe = ch('Foe', 3);
+    const events = [{ _T: 'LogMatchStart', _D: '2026-01-01T00:00:00Z' },
+        hit(me, bot, 40.5, 'HeadShot'), hit(me, bot, 59.5, 'TorsoShot'), hit(me, mate, 30, 'TorsoShot'), hit(me, me, 10, 'TorsoShot'), hit(foe, me, 25, 'TorsoShot'),
+        kill(2, me, bot), kill(3, foe, me), kill(5, foe, me)];
+    const p = T.parse(events, ['Alpha'], {}).players.Alpha;
+    assert.deepStrictEqual(p.weaponStats, [{ weapon: 'M416', damage: 100, hits: 2, headHits: 1, kills: 1 }]); // no team or self damage
+    assert.strictEqual(p.damageTaken, 35);
+    assert.strictEqual(p.kills[0].bot, true);
+    assert.strictEqual(p.deaths.length, 2); // came back and died again
+    assert.strictEqual(p.timeline.filter((e) => e.type === 'DEATH').length, 2);
+});
+
 test('legacy LogPlayerKill is still supported', () => {
     const data = T.parse(load('telemetry_legacy.json'), ['Alpha'], { dictionaries });
     const k = data.players.Alpha.kills;

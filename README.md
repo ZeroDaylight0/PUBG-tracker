@@ -9,7 +9,7 @@ matches, or paste your own PUBG API key to analyze real matches right in the bro
 
 [![Pages demo](https://github.com/ZeroDaylight0/PUBG-tracker/actions/workflows/pages.yml/badge.svg)](https://zerodaylight0.github.io/PUBG-tracker/)
 
-![PUBG Tracker tactical map](docs/images/tactical-map.png)
+![PUBG Tracker tactical map](docs/images/tactical-map.jpg)
 
 Local PUBG match analyzer built around an interactive tactical map. Search a
 player, load recent matches, select a squad member and review movement,
@@ -20,27 +20,24 @@ API key stays on the local machine and is never sent to the browser.
 
 ## Features
 
-- Search a player by nickname and platform.
-- Load the latest 1–20 matches.
-- Review placement, kills, knocks (DBNOs), assists, damage, headshots, longest
-  kill, revives and distance for the squad.
-- Render movement, parachute drop, kills, knockdowns, deaths, revives, zones
-  and the plane path from telemetry.
-- Readable weapon names (`WeapHK416_C` → `M416`) from the official
-  [pubg/api-assets](https://github.com/pubg/api-assets) dictionaries.
-- Combat log with match time, headshots and team kills; click an entry to
-  jump to it on the map.
-- Pan, zoom and inspect events directly on the tactical map.
-- **Heatmap overlay** (off by default): landing spots, kills, knocks dealt,
-  deaths, knocks taken and movement density of the selected player, for the
-  current match or aggregated over **all stored matches on the same map**.
-- **Local match database** (SQLite): every match and its telemetry is saved,
-  so the history keeps growing past the ~20 matches / 14 days the PUBG API
-  returns. Browse it with filters by player, map and mode.
-- Switch between match history and squad members without leaving the map.
-- Cache map assets locally after the first request; never download a stored
-  match or its telemetry twice.
-- Keep the PUBG API key outside source control.
+- **Match replay**: play the whole match on the map at 5× to 80× speed. Squad members, all other
+  players, the closing blue zone, the white circle, care packages, kill lines and a kill feed.
+- **Match timeline** under the map: players alive, every new circle and what the selected player did.
+  Drag it, or use the keyboard (Space, ← →, Home, End, Esc for the whole match).
+- **Player statistics** over all loaded or stored matches: wins, top 10, K/D, average damage, a
+  match-by-match chart, tables by map and by mode.
+- **Match details**: damage, hits and kills by weapon, damage taken, bot kills, heals, boosts,
+  distance on foot and in vehicles, and the player's place in the lobby.
+- **Lobby**: every team and player of the match, by place or by damage. Bots are marked.
+- Movement, parachute drop, kills, knocks, deaths, revives, circles and the plane path on the map.
+- Combat log with weapon names, distance, headshots and team kills; click an entry to
+  jump to that moment.
+- **Heatmap overlay**: landing spots, kills, knocks, deaths and movement of the selected player,
+  for one match or for **all stored matches on the same map**.
+- **Local match database** (SQLite): history keeps growing past the ~20 matches / 14 days the
+  PUBG API returns, with filters by player, map and mode.
+- English and Russian interface; works on phones (pinch to zoom).
+- Search by nickname and platform, latest 1–20 matches. The PUBG API key stays outside source control.
 
 ## Live demo
 
@@ -59,14 +56,13 @@ The site is deployed by `.github/workflows/pages.yml` on every push to
 
 ## Heatmap
 
-Tick **HEATMAP** in the right panel. A card appears in the top-right corner of
-the map:
+Open **Heatmap** in the top-left corner of the map and tick *Show heatmap*:
 
-- **Layers**: Landing, Kills, Knocks dealt, Deaths, Knocked, Movement. Each
+- **Layers**: Landing, Kills, Knocks, Deaths, Knocked down, Movement. Each
   layer is normalized on its own, so a few kills are not drowned out by
   hundreds of movement samples.
-- **Scope**: *This match*, or *All stored matches on this map* (local app,
-  read from the database) / *All loaded matches on this map* (browser mode
+- **Scope**: *This match*, or *Stored matches on map* (local app,
+  read from the database) / *Loaded matches on map* (browser mode
   and demo, built from the matches of the current session).
 - The status line shows how many matches and points are on the map, and how
   many matches are still waiting for their telemetry download.
@@ -113,8 +109,9 @@ or extra package is needed (Python's built-in `sqlite3`).
 
 | View | Preview |
 |---|---|
-| Start screen | ![Start screen](docs/images/start-screen.png) |
-| Tactical map | ![Tactical map](docs/images/tactical-map.png) |
+| Start screen | ![Start screen](docs/images/start-screen.jpg) |
+| Tactical map | ![Tactical map](docs/images/tactical-map.jpg) |
+| Statistics | ![Statistics](docs/images/statistics.png) |
 
 ## Requirements
 
@@ -181,8 +178,12 @@ keep it on a trusted network or behind a reverse proxy with authentication.
 4. Select a match in the history panel (*Search* tab), or browse older ones in
    the *Stored* tab.
 5. Select a squad member to draw their route and events on the map.
-6. Use the right panel for the combat log and compact player statistics.
-7. Turn on **HEATMAP** and pick layers and scope.
+6. Use the right panel for the combat log, player details and the lobby.
+7. Press play to watch the match, or open **Statistics** for all matches of the player.
+8. Turn on the **Heatmap** and pick layers and scope.
+
+The *Detailed map* layer downloads the official high-resolution map (about 100 MB per map). The
+local server caches it on disk, so it is on by default there and off in the live demo.
 
 ## Project structure
 
@@ -192,9 +193,12 @@ PUBG-tracker/
 ├── db.py                  # SQLite match database and migrations
 ├── heatmap.py             # Heatmap points from telemetry (server side)
 ├── heatmap.js             # Heatmap points, density grid and colors (browser)
-├── index.html             # Tactical map interface
-├── tailwind.css           # Built styles, served locally (source: styles/)
-├── start.html             # Search screen
+├── index.html, app.js     # Map, replay and statistics
+├── start.html, start.js   # Search screen
+├── app.css, fonts/        # Styles and fonts (no build step, no CDN)
+├── i18n.js                # Interface texts in English and Russian
+├── replay.js              # Positions, zones and kill feed at any second
+├── stats.js               # Statistics over several matches
 ├── telemetry.js           # Telemetry parser (kills, knocks, deaths, zones)
 ├── pubg-data.js           # Data sources: local server, browser (API key), demo
 ├── demo/                  # Sample matches for the live demo
@@ -205,7 +209,6 @@ PUBG-tracker/
 ├── start.sh               # Linux/macOS launcher
 ├── requirements.txt       # Python dependencies
 ├── requirements-dev.txt   # Test dependencies (pytest)
-├── package.json           # Tailwind CLI, only needed to rebuild tailwind.css
 ├── docs/images/          # Project screenshots
 ├── storage/               # Match database, ignored by Git
 ├── maps/                  # Runtime cache, ignored by Git
@@ -222,18 +225,6 @@ node --test tests/
 
 CI (`.github/workflows/ci.yml`) runs both suites on Ubuntu and Windows for
 every pull request.
-
-### Styles
-
-`tailwind.css` is committed, so running the app needs neither Node.js nor a
-CDN. After changing Tailwind classes in `index.html` or the scripts, rebuild it:
-
-```bash
-npm ci
-npm run build:css
-```
-
-CI fails if the committed file is out of date.
 
 ## Architecture
 
@@ -257,8 +248,7 @@ authenticated requests to the PUBG API.
 - The server listens on `127.0.0.1` by default, rejects unknown `Host`
   headers (DNS rebinding) and cross-site POSTs, only downloads telemetry from
   `telemetry-cdn.pubg.com`, and uses parameterized SQL only.
-- Tailwind is built into `tailwind.css` and served locally instead of running
-  a script from a CDN; Font Awesome is pinned with Subresource Integrity.
+- Pages load no scripts, styles or fonts from other sites, and a Content Security Policy enforces it.
 - Revoke and replace a key immediately if it was ever exposed.
 
 ## Known limitations
@@ -270,6 +260,8 @@ authenticated requests to the PUBG API.
 - Map assets can be large and are downloaded on first use: a light preview is
   shown immediately and the high-resolution map (~100 MB) replaces it once
   it has been downloaded and cached in `maps/`.
+- Matches stored by an older version have no weapon damage, heals or boosts: those
+  numbers are hidden, and the PUBG API can only be asked again within 14 days.
 - The server has no user accounts; it is meant for your own PC or a trusted
   network, not public hosting.
 - The browser-only mode (GitHub Pages) has no database: its heatmap covers

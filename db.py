@@ -25,12 +25,18 @@ from pathlib import Path
 DB_FILENAME = "pubg-tracker.sqlite3"
 
 STAT_FIELDS = ("kills", "knocks", "assists", "headshots", "damage", "revives", "longest", "survived", "rank", "dist")
+# Added in schema version 3: NULL for matches stored before that
+EXTRA_FIELDS = ("heals", "boosts", "weapons", "streak", "roadkills", "vehicles", "walk", "ride", "swim")
 
 # Telemetry event types the UI uses; everything else is dropped before storing
 TELEMETRY_EVENTS = frozenset({
     "LogMatchStart", "LogGameStatePeriodic", "LogVehicleLeave", "LogParachuteLanding", "LogPlayerPosition",
     "LogPlayerMakeGroggy", "LogPlayerKill", "LogPlayerKillV2", "LogPlayerRevive",
+    "LogPlayerTakeDamage", "LogCarePackageLand",
 })
+# Damage events are by far the most frequent ones: only what the weapon breakdown needs is stored
+DAMAGE_FIELDS = ("_T", "_D", "damage", "damageReason", "damageTypeCategory", "damageCauserName")
+CHARACTER_FIELDS = ("name", "teamId", "accountId")
 
 
 MIGRATION_1 = """
@@ -89,9 +95,11 @@ MIGRATION_2 = """
         CREATE INDEX idx_matches_created ON matches(created_at);
 """
 
+MIGRATION_3 = "\n".join(f"ALTER TABLE participants ADD COLUMN {f} INTEGER;" for f in EXTRA_FIELDS)
+
 # Schema version N = MIGRATIONS[:N] applied (stored in PRAGMA user_version).
 # Append new migrations at the end; never edit one that has shipped.
-MIGRATIONS = (MIGRATION_1, MIGRATION_2)
+MIGRATIONS = (MIGRATION_1, MIGRATION_2, MIGRATION_3)
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -103,9 +111,19 @@ def utc_now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def slim_event(ev):
+    if ev.get("_T") != "LogPlayerTakeDamage":
+        return {k: v for k, v in ev.items() if k != "common"}
+    out = {k: ev[k] for k in DAMAGE_FIELDS if k in ev}
+    for side in ("attacker", "victim"):
+        if isinstance(ev.get(side), dict):
+            out[side] = {k: ev[side][k] for k in CHARACTER_FIELDS if k in ev[side]}
+    return out
+
+
 def compress_events(events):
     """Keep only the telemetry events the UI needs and gzip them as JSON."""
-    kept = [{k: v for k, v in ev.items() if k != "common"} for ev in events
+    kept = [slim_event(ev) for ev in events
             if isinstance(ev, dict) and ev.get("_T") in TELEMETRY_EVENTS]
     raw = json.dumps(kept, separators=(",", ":")).encode("utf-8")
     return gzip.compress(raw, compresslevel=6), len(raw)
@@ -180,11 +198,13 @@ class Database:
             )
             conn.executemany(
                 "INSERT INTO participants (match_id, account_id, name, roster_id, "
-                + ", ".join(STAT_FIELDS) + ") VALUES (?, ?, ?, ?, " + ", ".join("?" * len(STAT_FIELDS)) + ") "
+                + ", ".join(STAT_FIELDS + EXTRA_FIELDS) + ") VALUES (?, ?, ?, ?, "
+                + ", ".join("?" * len(STAT_FIELDS + EXTRA_FIELDS)) + ") "
                 "ON CONFLICT (match_id, account_id) DO UPDATE SET name = excluded.name, roster_id = excluded.roster_id, "
-                + ", ".join(f"{f} = excluded.{f}" for f in STAT_FIELDS),
+                + ", ".join(f"{f} = excluded.{f}" for f in STAT_FIELDS + EXTRA_FIELDS),
                 [(match["match_id"], p["account_id"], p["name"], p.get("roster_id"),
-                  *(int(p.get(f) or 0) for f in STAT_FIELDS)) for p in match["participants"]],
+                  *(int(p.get(f) or 0) for f in STAT_FIELDS),
+                  *(None if p.get(f) is None else int(p[f]) for f in EXTRA_FIELDS)) for p in match["participants"]],
             )
 
     def save_player(self, account_id, name, shard):
@@ -234,7 +254,7 @@ class Database:
             "telemetry": row["telemetry_url"],
             "participants": [
                 dict({"account_id": p["account_id"], "name": p["name"], "roster_id": p["roster_id"]},
-                     **{f: p[f] for f in STAT_FIELDS})
+                     **{f: p[f] for f in STAT_FIELDS + EXTRA_FIELDS})
                 for p in parts
             ],
         }
@@ -284,7 +304,7 @@ class Database:
             total = conn.execute(f"SELECT COUNT(*) {base}{where}", args).fetchone()[0]
             rows = conn.execute(
                 f"SELECT m.match_id, m.map_id, m.game_mode, m.created_at, m.player_count, p.account_id, p.name, "
-                f"p.kills, p.knocks, p.damage, p.rank, "
+                f"p.kills, p.knocks, p.damage, p.rank, p.survived, "
                 f"EXISTS (SELECT 1 FROM telemetry t WHERE t.match_id = m.match_id) AS has_telemetry "
                 f"{base}{where} ORDER BY m.created_at DESC, m.match_id, p.account_id LIMIT ? OFFSET ?",
                 args + [per_page, (page - 1) * per_page]).fetchall()
@@ -302,6 +322,21 @@ class Database:
             modes = [r[0] for r in conn.execute(
                 "SELECT DISTINCT game_mode FROM matches WHERE game_mode IS NOT NULL ORDER BY game_mode").fetchall()]
         return {"players": [dict(r) for r in players], "maps": maps, "modes": modes}
+
+    def player_matches(self, account_id, limit=1000):
+        """Stats of one player in every stored match, newest first."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT m.match_id, m.map_id AS map, m.game_mode AS mode, m.created_at, p.account_id, p.name, "
+                + ", ".join(f"p.{f}" for f in STAT_FIELDS) +
+                " FROM participants p JOIN matches m ON m.match_id = p.match_id "
+                "WHERE p.account_id = ? ORDER BY m.created_at DESC, m.match_id LIMIT ?",
+                (account_id, int(limit))).fetchall()
+        return [dict(r) for r in rows]
+
+    def has_map(self, map_id):
+        with self.connect() as conn:
+            return conn.execute("SELECT 1 FROM matches WHERE map_id = ? LIMIT 1", (map_id,)).fetchone() is not None
 
     def player_matches_on_map(self, account_id, map_id):
         """(match_id, has_telemetry, player name) of every stored match of a player on a map, newest first."""

@@ -170,6 +170,10 @@ def format_date(created_at):
 
 
 def participant_stats(stats):
+    def optional(key):
+        value = stats.get(key)
+        return None if value is None else int(value)
+
     return {
         "name": stats.get("name", ""),
         "kills": stats.get("kills", 0),
@@ -182,7 +186,32 @@ def participant_stats(stats):
         "survived": int(stats.get("timeSurvived", 0)),
         "rank": stats.get("winPlace", 0),
         "dist": int(stats.get("walkDistance", 0) + stats.get("rideDistance", 0) + stats.get("swimDistance", 0)),
+        "heals": optional("heals"),
+        "boosts": optional("boosts"),
+        "weapons": optional("weaponsAcquired"),
+        "streak": optional("killStreaks"),
+        "roadkills": optional("roadKills"),
+        "vehicles": optional("vehicleDestroys"),
+        "walk": optional("walkDistance"),
+        "ride": optional("rideDistance"),
+        "swim": optional("swimDistance"),
     }
+
+
+def build_lobby(participants, my_roster):
+    """Every team of the match, best place first: the scoreboard of the whole lobby."""
+    teams = {}
+    for p in participants:
+        teams.setdefault(p.get("roster_id") or p["account_id"], []).append(p)
+    lobby = [{
+        "rank": players[0]["rank"],
+        "mine": bool(my_roster) and roster == my_roster,
+        "players": [{"name": p["name"], "kills": p["kills"], "knocks": p["knocks"], "damage": p["damage"],
+                     "survived": p["survived"], "bot": p["account_id"].startswith("ai.")}
+                    for p in sorted(players, key=lambda p: (-p["kills"], -p["damage"], p["name"].lower()))],
+    } for roster, players in teams.items()]
+    lobby.sort(key=lambda t: (t["rank"], t["players"][0]["name"].lower()))
+    return lobby
 
 
 def normalize_match(match):
@@ -223,7 +252,7 @@ def build_summary(match, account_id, searched_name):
         raise PubgApiError("Player is missing from match roster")
     squad = [p for p in parts if me.get("roster_id") and p.get("roster_id") == me["roster_id"]] or [me]
     keys = ("name", "account_id") + tuple(k for k in participant_stats({}) if k != "name")
-    team = [{k: p.get(k, 0) for k in keys} for p in squad]
+    team = [{k: p.get(k) for k in keys} for p in squad]
     my_name = me["name"] or searched_name
     # The searched player first, then teammates by kills
     team.sort(key=lambda t: (t["name"] != my_name, -t["kills"], t["name"].lower()))
@@ -243,7 +272,9 @@ def build_summary(match, account_id, searched_name):
         "kills": me["kills"],
         "knocks": me["knocks"],
         "damage": me["damage"],
+        "survived": me["survived"],
         "players": match.get("player_count") or len(parts),
+        "lobby": build_lobby(parts, me.get("roster_id")),
     }
 
 
@@ -455,18 +486,30 @@ def load_dictionaries():
 
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # On Windows SO_REUSEADDR lets a second copy silently share the port
+    allow_reuse_address = os.name != "nt"
 
 
 STATIC_FILES = {
     "/start": ("start.html", "text/html; charset=utf-8"),
     "/start.html": ("start.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
-    "/telemetry.js": ("telemetry.js", "application/javascript; charset=utf-8"),
-    "/pubg-data.js": ("pubg-data.js", "application/javascript; charset=utf-8"),
-    "/heatmap.js": ("heatmap.js", "application/javascript; charset=utf-8"),
-    "/tailwind.css": ("tailwind.css", "text/css; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    **{f"/{name}.js": (f"{name}.js", "application/javascript; charset=utf-8")
+       for name in ("telemetry", "pubg-data", "heatmap", "replay", "stats", "i18n", "app", "start")},
+    **{f"/fonts/{name}.woff2": (f"fonts/{name}.woff2", "font/woff2")
+       for name in ("sofia-sans-latin", "sofia-sans-cyrillic",
+                    "sofia-sans-condensed-latin", "sofia-sans-condensed-cyrillic")},
 }
+# The demo and the browser mode read maps and telemetry straight from PUBG / GitHub
+CONTENT_SECURITY_POLICY = "; ".join((
+    "default-src 'self'",
+    "img-src 'self' data: https://raw.githubusercontent.com https://media.githubusercontent.com",
+    "connect-src 'self' https://api.pubg.com https://telemetry-cdn.pubg.com",
+    "style-src 'self' 'unsafe-inline'",
+    "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+))
 # Bundled JSON (dictionaries and demo matches) served as-is: /data/<name>.json, /demo/<name>.json
 STATIC_DIRS = ("data", "demo")
 
@@ -522,6 +565,12 @@ def _int_param(query, name, default, lo, hi):
         raise HttpError(400, f"Invalid {name}") from None
 
 
+def _check_map(map_id):
+    """Known maps, plus maps newer than this app that already have stored matches."""
+    if map_id not in MAP_NAMES and not get_db().has_map(map_id):
+        raise HttpError(400, "Invalid map")
+
+
 class PubgProxyHandler(http.server.BaseHTTPRequestHandler):
     server_version = "PUBGTracker"
     sys_version = ""
@@ -529,6 +578,7 @@ class PubgProxyHandler(http.server.BaseHTTPRequestHandler):
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         super().end_headers()
@@ -566,8 +616,8 @@ class PubgProxyHandler(http.server.BaseHTTPRequestHandler):
             with STORAGE_LOCK:
                 data = [
                     {"id": i + 1, "match_id": m["match_id"], "map": m["map_name"], "mode": m["mode"],
-                     "date": m["date"], "rank": m["rank"], "kills": m["kills"], "knocks": m["knocks"],
-                     "damage": m["damage"]}
+                     "created_at": m["created_at"], "date": m["date"], "rank": m["rank"], "kills": m["kills"], "knocks": m["knocks"],
+                     "damage": m["damage"], "survived": m["survived"]}
                     for i, m in enumerate(MATCH_STORAGE)
                 ]
             self._send_json(data)
@@ -599,8 +649,8 @@ class PubgProxyHandler(http.server.BaseHTTPRequestHandler):
             map_id = _param(query, "map")
             if mode and not MODE_RE.match(mode):
                 raise HttpError(400, "Invalid mode")
-            if map_id and map_id not in MAP_NAMES:
-                raise HttpError(400, "Invalid map")
+            if map_id:
+                _check_map(map_id)
             player = _param(query, "player")
             if player and not (ID_RE.match(player) or NICKNAME_RE.match(player)):
                 raise HttpError(400, "Invalid player")
@@ -617,10 +667,15 @@ class PubgProxyHandler(http.server.BaseHTTPRequestHandler):
             data["maps"] = [{"id": m, "name": MAP_NAMES.get(m, m)} for m in data["maps"]]
             data["counts"] = get_db().counts()
             self._send_json(data)
+        elif path == "/api/player_matches":
+            rows = get_db().player_matches(_id_param(query, "account_id"))
+            for row in rows:
+                row["map_name"] = MAP_NAMES.get(row["map"], row["map"])
+                row["date"] = format_date(row["created_at"])
+            self._send_json(rows)
         elif path == "/api/heatmap":
             map_id = _param(query, "map")
-            if map_id not in MAP_NAMES:
-                raise HttpError(400, "Invalid map")
+            _check_map(map_id)
             self._send_json(heatmap_for(_id_param(query, "account_id"), map_id))
         elif path == "/fetch_image":
             content = get_map_image(_param(query, "map_id"), _param(query, "q", "high"))
@@ -774,7 +829,12 @@ def main(argv=None):
         log.warning("Listening on %s: the tracker has no login, anyone who can reach this port can use it. "
                     "Add your server name to PUBG_TRACKER_ALLOWED_HOSTS.", args.host)
 
-    server = ThreadingHTTPServer((args.host, args.port), PubgProxyHandler)
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), PubgProxyHandler)
+    except OSError as e:
+        log.error("Cannot listen on port %d (%s). Is PUBG Tracker already running? "
+                  "Try another port: --port %d", args.port, e.strerror or e, args.port + 1)
+        raise SystemExit(1) from None
     url = f"http://localhost:{args.port}"
     log.info("PUBG Tracker is running at %s", url)
     if not API_KEY:
