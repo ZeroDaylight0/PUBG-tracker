@@ -124,7 +124,7 @@
             const bx = cx + 0.05 * s * (1 - k), by = cy - 0.03 * s * (1 - k);
             ctx.fillStyle = 'rgba(38, 92, 170, 0.42)';
             ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.arc(bx, by, blue, 0, Math.PI * 2, true); ctx.fill('evenodd');
-            ctx.lineWidth = 3; ctx.strokeStyle = '#4c9df0'; ctx.beginPath(); ctx.arc(bx, by, blue, 0, Math.PI * 2); ctx.stroke();
+            ctx.lineWidth = 3; ctx.strokeStyle = '#5b9dff'; ctx.beginPath(); ctx.arc(bx, by, blue, 0, Math.PI * 2); ctx.stroke();
             ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
         }
         function step(now) {

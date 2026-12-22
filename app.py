@@ -826,8 +826,7 @@ STATIC_FILES = {
        for name in ("telemetry", "pubg-data", "heatmap", "replay", "stats", "i18n", "app", "start",
                     "review", "review-view", "compare", "compare-view", "stats-view", "seasons", "ui")},
     **{f"/fonts/{name}.woff2": (f"fonts/{name}.woff2", "font/woff2")
-       for name in ("sofia-sans-latin", "sofia-sans-cyrillic",
-                    "sofia-sans-condensed-latin", "sofia-sans-condensed-cyrillic")},
+       for name in ("rubik-latin", "rubik-cyrillic")},
 }
 # The demo and the browser mode read maps and telemetry straight from PUBG / GitHub
 CONTENT_SECURITY_POLICY = "; ".join((

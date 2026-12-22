@@ -30,5 +30,9 @@
         });
     }
 
-    window.PubgUi = { t, $, esc, num, clamp, fmtInt, fmtDec, fmtPct, fmtClock, fmtMode, fmtDate, fmtDay, press, seg, onSeg };
+    // Players of the squad, in the order of the numbers 1-4 in the game
+    const COLORS = ['#ffc531', '#ff7a4d', '#55a8ff', '#5fd47a'];
+    const FONT = "Rubik, sans-serif"; // for canvases
+
+    window.PubgUi = { COLORS, FONT, t, $, esc, num, clamp, fmtInt, fmtDec, fmtPct, fmtClock, fmtMode, fmtDate, fmtDay, press, seg, onSeg };
 })();

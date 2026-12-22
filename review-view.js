@@ -1,8 +1,8 @@
 // Squad review: landings and deaths over all matches on the open map
 (function () {
     'use strict';
-    const { t, $, esc, num, fmtInt, fmtDec, fmtPct, fmtClock, seg, onSeg } = PubgUi;
-    const LANDING = '#86c25f', DEATH = '#f0735c';
+    const { FONT, t, $, esc, num, fmtInt, fmtDec, fmtPct, fmtClock, seg, onSeg } = PubgUi;
+    const LANDING = '#5fd47a', DEATH = '#ff6a5c';
     const SHOWN = 6; // places in a table and numbers on the map
     const LETTERS = 'ABCDEFGHIJ';
 
@@ -99,7 +99,7 @@
                 ctx.lineWidth = p === R.best ? 4 : 2; ctx.strokeStyle = p === R.best ? '#fff' : color; ctx.stroke();
                 ctx.beginPath(); ctx.arc(s.x, s.y, 12, 0, Math.PI * 2);
                 ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#14170f'; ctx.stroke();
-                ctx.fillStyle = '#14170f'; ctx.font = "800 16px 'Sofia Sans Condensed', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillStyle = '#14170f'; ctx.font = `600 15px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                 ctx.fillText(landings ? String(i + 1) : LETTERS[i], s.x, s.y + 1);
             });
         }

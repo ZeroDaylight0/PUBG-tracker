@@ -33,8 +33,8 @@ page, and it is sent from your browser to `api.pubg.com` only.
   teammate, best matches.
 - **Seasons**: official statistics of past seasons side by side, normal and ranked, with ranks, points
   and the change from season to season.
-- **Comparison** of up to four players: averages, who carries the squad, seasons, maps and the latest
-  matches together, side by side.
+- **Comparison** of up to four players: who carries the squad, every metric on one scale, a chart
+  of seasons, maps and the latest matches together.
 - **Picture of a match**: the map with the result and the squad as a PNG file.
 - **Squad review**: which landings end with the best places, where and when the squad dies,
   over all matches on a map.
@@ -217,14 +217,14 @@ keep it on a trusted network or behind a reverse proxy with authentication.
 1. Enter a PUBG nickname.
 2. Select Steam, Kakao, PlayStation, Xbox or Stadia.
 3. Choose the number of recent matches.
-4. Select a match in the history panel (*Search* tab), or browse older ones in
+4. Select a match in the left panel (*Latest* tab), or browse older ones in
    the *Stored* tab.
 5. Select a squad member to draw their route and events on the map.
-6. Use the right panel for the combat log, player details and the lobby.
-7. Press play to watch the match, open **Who is better** to compare players, **Statistics** for all
+6. Open **Events and details** for the combat log, player details and the lobby.
+7. Press play to watch the match, open **Compare** to compare players, **Statistics** for all
    matches and seasons of the player, or
-   **Squad review** for landings and deaths on this map.
-8. Turn on the **Heatmap** and pick layers and scope.
+   **Review** for landings and deaths on this map.
+8. Turn on the heatmap (the flame button) and pick layers and scope.
 
 The *Detailed map* layer downloads the official high-resolution map (about 100 MB per map). The
 local server caches it on disk, so it is on by default there and off in the live demo.
