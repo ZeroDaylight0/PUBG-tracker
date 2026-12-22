@@ -42,6 +42,10 @@
                     <label for="matchCount" data-i18n="count"></label>
                     <div class="count"><input type="range" id="matchCount" min="1" max="20" value="10"><output id="matchValue" for="matchCount">10</output></div>
                 </div>
+                <div class="field" id="autoGroup" hidden>
+                    <label class="check"><input type="checkbox" id="autoUpdate"> <span data-i18n="autoSearch"></span></label>
+                    <small data-i18n="autoSearchHint"></small>
+                </div>
                 <p class="error" id="error" role="alert" hidden></p>
                 <button type="submit" class="primary" id="submitBtn" data-i18n="load"></button>
             </form>
@@ -53,6 +57,7 @@
         <div class="start-map" aria-hidden="true"><canvas id="zoneCanvas"></canvas></div>
     </main>
     <script src="i18n.js"></script>
+    <script src="seasons.js"></script>
     <script src="pubg-data.js"></script>
     <script src="start.js"></script>
     <script src="glass.js"></script>

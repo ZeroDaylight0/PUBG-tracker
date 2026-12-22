@@ -134,14 +134,138 @@ MATCHES = [
         ],
     },
 ]
+NAME_A = ["Dark", "Lucky", "Silent", "Red", "Iron", "Mad", "Fast", "Cold", "Old", "Wild", "Tiny", "Big"]
+NAME_B = ["Fox", "Panda", "Hawk", "Duck", "Rider", "Potato", "Medic", "Ghost", "Tiger", "Bear", "Crow", "Pilot"]
+GUNS = ["WeapHK416_C", "WeapAK47_C", "WeapBerylM762_C", "WeapSCAR-L_C", "WeapKar98k_C", "WeapMini14_C", "WeapUMP_C", "WeapSaiga12_C"]
+
+# Usual landing places of the demo squad: (map id, map size, [(place, share of matches, luck)]).
+# Luck moves the final place, so that the squad review has something to find.
+PLACES = [
+    ("Baltic_Main", 816000, [((352000, 455000), 5, -9), ((268000, 330000), 3, 9), ((545000, 520000), 3, 1), ((470000, 250000), 1, 4)]),
+    ("Desert_Main", 816000, [((420000, 460000), 4, -4), ((610000, 330000), 3, 7), ((250000, 590000), 1, 0)]),
+    ("Tiger_Main", 816000, [((395000, 420000), 3, -2), ((560000, 560000), 3, 5)]),
+    ("Savage_Main", 408000, [((205000, 185000), 3, -5), ((280000, 250000), 3, 6)]),
+]
+ENEMY_A = ["Volk", "Sokol", "Rapid", "Nord", "Zefir", "Echo", "Vega", "Orion", "Taiga", "Kedr", "Bars", "Lynx", "Mango", "Pixel", "Turbo", "Quiet"]
+ENEMY_B = ["_ua", "Pro", "_x", "TV", "77", "Aim", "_gg", "Zero", "Lab", "Wave"]
+LOADOUTS = {
+    "DemoPlayer": ["WeapHK416_C", "WeapBerylM762_C", "WeapSCAR-L_C", "WeapACE32_C"],
+    "Kotik_Pro": ["WeapBerylM762_C", "WeapAK47_C", "WeapVector_C"],
+    "MedicMax": ["WeapUMP_C", "WeapHK416_C", "WeapMP5K_C"],
+    "Sn1per_Wolf": ["WeapKar98k_C", "WeapMk12_C", "WeapSKS_C", "WeapMini14_C"],
+}
+LONG_RANGE = {"WeapKar98k_C": 260, "WeapMk12_C": 190, "WeapSKS_C": 160, "WeapMini14_C": 180}
+
+
+def random_match(seed, created, form=0.0, where=None):
+    """A match config like the hand-written ones above.
+
+    form: 0 is an average day, 1 a very good one. where: (index in PLACES, index of the landing place) or None.
+    """
+    rnd = random.Random(seed)
+    map_id, units, places = rnd.choices(PLACES, weights=(6, 3, 2, 2))[0]
+    drop, _, luck = rnd.choices(places, weights=[p[1] for p in places])[0]
+    if where:
+        map_id, units, places = PLACES[where[0]]
+        drop, _, luck = places[where[1]]
+    drop = tuple(c + rnd.randint(-12000, 12000) for c in drop)
+    squad = ["DemoPlayer", *rnd.sample(["Kotik_Pro", "MedicMax", "Sn1per_Wolf"], rnd.choices((3, 2, 1), weights=(6, 2, 2))[0])]
+    mode = "duo-fpp" if len(squad) == 2 else "squad-fpp"
+    teams = 45 if mode == "duo-fpp" else 25
+    rank = round(min(teams, max(1, rnd.gauss(12 - form * 6 - luck * 0.8, 6))))
+    full = rnd.randint(1690, 1880)
+    dur = full if rank <= 3 else max(400, int(full * (1 - (rank - 2) / teams) ** 1.15) + rnd.randint(-40, 40))
+    angle, half = rnd.uniform(0, math.tau), units * 0.56
+    middle = (units / 2 + rnd.uniform(-0.12, 0.12) * units, units / 2 + rnd.uniform(-0.12, 0.12) * units)
+    plane = tuple((round(middle[0] + s * math.cos(angle) * half), round(middle[1] + s * math.sin(angle) * half)) for s in (-1, 1))
+    final = tuple(round(min(units * 0.72, max(units * 0.28, c + rnd.uniform(-0.17, 0.17) * units))) for c in drop)
+
+    names = rnd.sample([a + b for a in ENEMY_A for b in ENEMY_B], 40)
+    guns = {n: rnd.choice(LOADOUTS[n]) for n in squad}
+    # Who falls when: everybody unless the match is won, the last one ends it
+    death = {}
+    if rank > 1:
+        order = rnd.sample(squad, len(squad))
+        t = dur
+        for n in reversed(order):
+            death[n] = t
+            t -= rnd.randint(12, 60) if rnd.random() < 0.6 else rnd.randint(80, 330)
+        death = {n: max(300 + i * 14, d) for i, (n, d) in enumerate(sorted(death.items(), key=lambda x: x[1]))}
+        dur = max(death.values())
+    fights = []
+    t = rnd.randint(165, 215)
+    while t < dur - 30:
+        alive = [n for n in squad if death.get(n, 10 ** 6) > t + 45]
+        if not alive:
+            break
+        me = "DemoPlayer" if "DemoPlayer" in alive and rnd.random() < 0.45 + form * 0.12 else rnd.choice(alive)
+        foe, gun = names.pop(), guns[me] if rnd.random() < 0.9 else "ProjGrenade_C"
+        kind = "Damage_Explosion_Grenade" if gun == "ProjGrenade_C" else "Damage_Gun"
+        dist = rnd.randint(8, 34) if gun == "ProjGrenade_C" else round(rnd.uniform(0.15, 1.3) * LONG_RANGE.get(gun, 62)) + 4
+        roll = rnd.random()
+        if roll < 0.16 and len(alive) > 1:  # a teammate goes down and is helped up
+            friend = rnd.choice([n for n in alive if n != me])
+            fights += [(t, foe, friend, rnd.choice(GUNS), "Damage_Gun", "knock", dist, rnd.random() < 0.3),
+                       (t + 14, me, friend, None, None, "revive", 0, False)]
+        elif roll < 0.42:
+            bot = "ai:" if rnd.random() < 0.6 else ""
+            fights.append((t, me, bot + foe, gun, kind, "kill", dist, rnd.random() < 0.2))
+        else:
+            helper = rnd.choice(alive)
+            fights.append((t, me, foe, gun, kind, "knock", dist, rnd.random() < 0.3))
+            if helper != me and rnd.random() < 0.5:
+                fights.append((t + 9, helper, foe, guns[helper], "Damage_Gun", f"finish_for:{me}", max(4, dist - 9), False))
+            else:
+                fights.append((t + 9, me, foe, guns[me], "Damage_Gun", "kill", max(4, dist - 6), rnd.random() < 0.3))
+        t += int(rnd.expovariate(1 / (260 - form * 60))) + 25
+    killer = names.pop()
+    for n, at in death.items():
+        if rnd.random() < 0.06:
+            fights.append((at, None, n, "BattleRoyaleModeController_Def_C", "Damage_BlueZone", "death", 0, False))
+            continue
+        if rnd.random() < 0.35:
+            killer = names.pop()
+        gun, dist = rnd.choice(GUNS), rnd.randint(12, 170)
+        if n != max(death, key=death.get):
+            fights.append((at - 11, killer, n, gun, "Damage_Gun", "knock", dist, rnd.random() < 0.3))
+        fights.append((at, killer, n, gun, "Damage_Gun", "death", dist, rnd.random() < 0.3))
+    return {"map": map_id, "units": units, "mode": mode, "seed": seed, "created": created, "rank": rank,
+            "players": rnd.randint(88, 100), "plane": plane, "drop": drop, "final": final, "duration": dur,
+            "squad": squad, "fights": sorted(fights, key=lambda f: f[0])}
+
+
+# Ordinary days before the hand-written matches: (seed, day, hour, form, where)
+for _seed, _day, _hour, _form, _where in (
+        (101, 26, 19, 0.5, (0, 0)), (105, 25, 20, 0.3, (0, 1)), (104, 24, 18, 0, (1, 1)), (118, 23, 21, 0, (0, 0)),
+        (133, 22, 19, -0.3, (0, 1)), (112, 21, 17, 0, (2, 0)), (127, 20, 20, -0.4, (3, 1))):
+    MATCHES.append(random_match(_seed, datetime(2026, 10, _day, _hour, _seed % 60, tzinfo=timezone.utc), _form, _where))
+
 # "ai:Name" in a script is a bot called Name
 BOTS = {f[2][3:] for cfg in MATCHES for f in cfg["fights"] if f[2].startswith("ai:")}
 for _cfg in MATCHES:
     _cfg["fights"] = [(f[0], f[1], f[2].removeprefix("ai:"), *f[3:]) for f in _cfg["fights"]]
 
-NAME_A = ["Dark", "Lucky", "Silent", "Red", "Iron", "Mad", "Fast", "Cold", "Old", "Wild", "Tiny", "Big"]
-NAME_B = ["Fox", "Panda", "Hawk", "Duck", "Rider", "Potato", "Medic", "Ghost", "Tiger", "Bear", "Crow", "Pilot"]
-GUNS = ["WeapHK416_C", "WeapAK47_C", "WeapBerylM762_C", "WeapSCAR-L_C", "WeapKar98k_C", "WeapMini14_C", "WeapUMP_C", "WeapSaiga12_C"]
+
+def season_stats():
+    """Official season stats of the demo player, as the local server returns them."""
+    rnd, seasons, tiers = random.Random(5), [], ["Silver", "Gold", "Gold", "Platinum", "Platinum", "Diamond"]
+    for i, tier in enumerate(tiers):
+        def played(rounds, skill):
+            wins, kills = round(rounds * rnd.uniform(0.04, 0.07) * skill), round(rounds * rnd.uniform(1.2, 1.5) * skill)
+            return {"roundsPlayed": rounds, "wins": wins, "losses": rounds - wins, "top10s": round(rounds * 0.3 * skill), "kills": kills,
+                    "damageDealt": round(rounds * rnd.uniform(185, 215) * skill, 1), "headshotKills": round(kills * rnd.uniform(0.17, 0.27)),
+                    "longestKill": round(rnd.uniform(240, 480), 1)}
+        skill, short = 0.85 + i * 0.09, 0.35 if i == len(tiers) - 1 else 1
+        normal = {"squad-fpp": played(round(rnd.randint(140, 260) * short), skill), "duo-fpp": played(round(rnd.randint(30, 70) * short), skill)}
+        r = played(round(rnd.randint(45, 110) * short), skill * 0.9)
+        points = 1500 + i * 420 + rnd.randint(0, 180)
+        best = {"tier": tiers[min(i + (i == 3), 5)], "subTier": "2"}
+        ranked = {"squad-fpp": {"roundsPlayed": r["roundsPlayed"], "wins": r["wins"], "kills": r["kills"], "deaths": r["losses"],
+                                "damageDealt": r["damageDealt"], "top10Ratio": round(0.33 * skill, 3), "avgRank": round(8.5 / skill, 2),
+                                "currentRankPoint": points, "bestRankPoint": points + 90,
+                                "currentTier": {"tier": tier, "subTier": str(4 - i % 3)}, "bestTier": best}}
+        seasons.append({"number": 33 + i, "current": i == len(tiers) - 1, "stats": {"normal": normal, "ranked": ranked}})
+    return {"account_id": account_id("DemoPlayer"), "seasons": seasons[::-1], "total": len(seasons), "pending": 0, "error": None}
 
 
 def iso(base, t):
@@ -176,7 +300,7 @@ def others(cfg, rnd, zones, taken):
     count = cfg["players"] - len(cfg["squad"]) - len(taken)
     alive_at_end = 3 if cfg["rank"] > 1 else 0
     if dur < full:
-        alive_at_end = int(count * 0.35)
+        alive_at_end = min(count - 1, (cfg["rank"] - 1) * len(cfg["squad"]))
     names = rnd.sample([f"{a}{sep}{b}{n}" for a in NAME_A for b in NAME_B for sep, n in (("_", ""), ("", "7"))], count)
     # Most players die early, a few make it to the end
     deaths = sorted(170 + (dur - 190) * rnd.random() ** 1.5 for _ in range(count - alive_at_end)) + [None] * alive_at_end
@@ -280,7 +404,7 @@ def lobby_stats(cfg, rnd, events, squad):
 
 def character(name, team, loc):
     return {"name": name, "teamId": team, "health": 100, "location": {"x": round(loc[0], 1), "y": round(loc[1], 1), "z": 1500.0},
-            "ranking": 0, "accountId": account_id(name), "isInBlueZone": False, "isInRedZone": False, "zone": []}
+            "accountId": account_id(name)}
 
 
 def build(cfg, idx):
@@ -366,8 +490,7 @@ def build(cfg, idx):
             x += math.cos(heading) * speed * 10 + rnd.uniform(-300, 300)
             y += math.sin(heading) * speed * 10 + rnd.uniform(-300, 300)
             pos[t] = (x, y)
-            ev.append({"_T": "LogPlayerPosition", "_D": iso(base, t), "character": character(name, 1, (x, y)),
-                       "elapsedTime": t, "numAlivePlayers": 50, "common": {"isGame": 1.0}})
+            ev.append({"_T": "LogPlayerPosition", "_D": iso(base, t), "character": character(name, 1, (x, y))})
         positions[name] = pos
 
     def pos_of(name, t):
@@ -476,6 +599,7 @@ def main():
         (OUT / f"telemetry-{i}.json").write_text(json.dumps(events, separators=(",", ":")), encoding="utf-8")
         summary = app.summarize_match(match, f"account.demo.{cfg['squad'][0].lower()}", cfg["squad"][0])
         summaries.append(summary)
+    (OUT / "seasons.json").write_text(json.dumps(season_stats(), separators=(",", ":")), encoding="utf-8")
     (OUT / "matches.json").write_text(json.dumps(summaries, separators=(",", ":")), encoding="utf-8")
     print(f"Wrote {len(summaries)} demo matches to {OUT}")
 

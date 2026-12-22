@@ -2,35 +2,16 @@
 (function () {
     'use strict';
 
-    const $ = (id) => document.getElementById(id);
-    const { t } = I18n;
+    const { t, $, esc, num, clamp, fmtInt, fmtDec, fmtClock, fmtMode, fmtDate, press } = PubgUi;
     // Squad marker colours follow the numbers 1-4 in the game
     const SQUAD_COLORS = ['#e0b012', '#e5622a', '#3d93f0', '#4fae4a'];
-    const MODE_NAMES = { 'squad-fpp': 'Squad FPP', squad: 'Squad TPP', 'duo-fpp': 'Duo FPP', duo: 'Duo TPP', 'solo-fpp': 'Solo FPP', solo: 'Solo TPP' };
-    const OWN_EVENTS = new Set(['KILL', 'FINISH', 'KNOCK', 'REVIVE']);
     const WORLD = 2048; // the map is drawn as a WORLD x WORLD square before zooming
     const MIN_SCALE = 0.1, MAX_SCALE = 40;
-    const STORED_PAGE_SIZE = 15;
+    const STORED_PAGE_SIZE = 20;
     const TRAIL_SECONDS = 120;
     // Snow and sand: the glass over these maps is darker, so white text stays readable
     const BRIGHT_MAPS = new Set(['DihorOtok_Main', 'Desert_Main']);
     const PREFS_KEY = 'pubgTrackerLayers';
-
-    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    // Numbers from match data go into HTML: never trust them to be numbers
-    const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
-    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-    const fmtInt = (v) => Math.round(num(v)).toLocaleString(I18n.lang);
-    const fmtDec = (v, d) => num(v).toLocaleString(I18n.lang, { minimumFractionDigits: d, maximumFractionDigits: d });
-    const fmtPct = (v) => `${Math.round(num(v) * 100)}%`;
-    const fmtClock = (s) => (s == null ? '' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
-    const fmtMode = (m) => MODE_NAMES[m] || String(m || '').replace(/-/g, ' ');
-    // Local time of the viewer; the preformatted date is UTC and only a fallback
-    function fmtDate(m) {
-        const d = new Date(m.created_at || NaN);
-        return isNaN(d) ? String(m.date || '') : d.toLocaleString(I18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    }
-    const press = (buttons, on) => buttons.forEach((b) => b.setAttribute('aria-pressed', String(on(b))));
 
     // --- Map symbols: shape and colour both tell the event type ---
     const SYMBOLS = {
@@ -87,8 +68,9 @@
             this.playing = false;
             this.stored = { page: 1 };
             this.recent = [];
-            this.statsMetric = 'damage';
             this.heat = { on: false, scope: 'match', layers: new Set(PubgHeatmap.LAYERS.filter((l) => l.on).map((l) => l.id)), image: null, token: 0, cache: new Map() };
+            this.stats = new PubgStatsView(this);
+            this.review = new PubgReviewView(this);
             this.init();
         }
 
@@ -110,6 +92,7 @@
             const storedCount = this.source.stored ? await this.setupStored() : 0;
             if (!list.length && !storedCount) { location.replace('start.html'); return; }
             this.renderRecent();
+            this.setupAuto();
             new ResizeObserver(() => this.resize()).observe($('viewport'));
             if (list.length && location.hash !== '#stored') this.loadMatch(num(list[0].id), `r-${num(list[0].id)}`);
             else { this.showTab('stored'); this.loadStoredPage(1, true); }
@@ -147,7 +130,15 @@
             this.renderRecent();
             if (this.filters) { this.renderFilters(); this.loadStoredPage(this.stored.page); }
             if (this.data) { this.renderTitle(); this.renderLobby(); this.renderSquad(); this.renderPlayer(); this.updateHeatmap(); this.render(); }
-            if ($('main').dataset.view === 'stats') this.renderStats();
+            this.renderAuto();
+            this.renderOpenView();
+        }
+
+        // Statistics and the squad review follow the open match and the selected player
+        renderOpenView() {
+            const view = $('main').dataset.view;
+            if (view === 'stats') this.stats.render();
+            if (view === 'review') this.review.render();
         }
 
         loader(text) { $('loader').hidden = !text; $('loaderText').textContent = text || ''; }
@@ -217,7 +208,10 @@
         showView(view) {
             $('main').dataset.view = view;
             press(document.querySelectorAll('.bar [data-view]'), (b) => b.dataset.view === view);
-            if (view === 'stats') { this.play(false); this.renderStats(); }
+            if (view !== 'map') { this.play(false); this.setTime(null); }
+            if (view === 'review') this.fitMap();
+            this.renderOpenView();
+            this.render();
         }
 
         showSide(side) {
@@ -228,23 +222,84 @@
         }
 
         // --- Match lists ---
-        matchHtml(m, key, ids) {
+        // Two lines per match. hide.map / hide.player: already said by a filter
+        matchHtml(m, key, ids, hide = {}) {
             const rank = num(m.rank);
-            return `<button type="button" class="match" data-key="${esc(key)}" ${Object.entries(ids).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>
+            const title = [hide.map ? fmtMode(m.mode) : m.map, hide.player ? '' : m.player].filter(Boolean);
+            const sub = [hide.map ? '' : fmtMode(m.mode), fmtDate(m)].filter(Boolean).join(', ');
+            const more = [[t('knocks'), num(m.knocks)], [t('survived'), fmtClock(num(m.survived))]].map(([k, v]) => `${k} ${v}`).join(', ');
+            return `<button type="button" class="match" data-key="${esc(key)}" title="${esc(more)}" ${Object.entries(ids).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>
                 <span class="place ${rank === 1 ? 'win' : rank <= 10 ? 'top' : ''}">${esc(t('place', { n: rank }))}</span>
-                <span class="what"><b>${esc(m.map)}</b><small>${m.player ? `${esc(m.player)}, ` : ''}${esc(fmtMode(m.mode))}</small><small>${esc(fmtDate(m))}</small></span>
-                <span class="nums">${[['kills', num(m.kills)], ['knocks', num(m.knocks)], ['damage', fmtInt(m.damage)], ['survived', fmtClock(num(m.survived))]].map(([k, v]) => `<span>${esc(t(k))}<b>${v}</b></span>`).join('')}</span>
+                <b>${esc(title[0])}${title[1] ? ` <small>${esc(title[1])}</small>` : ''}</b>
+                <span class="n">${num(m.kills)}</span><span class="n">${fmtInt(m.damage)}</span>
+                <small class="when">${esc(sub)}</small>
             </button>`;
+        }
+
+        listHead() {
+            return `<div class="match-head" aria-hidden="true"><span>${esc(t('rank'))}</span><span></span><span>${esc(t('killsShort'))}</span><span>${esc(t('damage'))}</span></div>`;
         }
 
         renderRecent() {
             const el = $('matchList');
-            el.innerHTML = this.recent.map((m) => this.matchHtml(m, `r-${num(m.id)}`, { id: num(m.id) })).join('');
+            el.innerHTML = this.recent.length ? this.listHead() + this.recent.map((m) => this.matchHtml(m, `r-${num(m.id)}`, { id: num(m.id) })).join('') : `<p class="empty">${esc(t('noRecent'))}</p>`;
             el.onclick = (e) => { const b = e.target.closest('[data-key]'); if (b) this.openMatch(num(b.dataset.id), b.dataset.key); };
             this.markSelected();
         }
 
-        openMatch(ref, key) { this.showView('map'); return this.loadMatch(ref, key); }
+        // --- Automatic updates of chosen players (local server only) ---
+        async setupAuto() {
+            if (!this.source.autoUpdate) return;
+            $('autoBox').hidden = false;
+            $('autoList').onchange = async (e) => {
+                const id = e.target.dataset.auto;
+                if (!id) return;
+                try { this.auto = await this.source.setAutoUpdate({ account_id: id }, e.target.checked); } catch (err) { e.target.checked = !e.target.checked; this.notice(I18n.message(err.message)); return; }
+                this.renderAuto();
+                this.pollAuto(2000);
+            };
+            $('autoNow').onclick = async () => {
+                try { this.auto = await this.source.updateNow(); } catch (err) { this.notice(I18n.message(err.message)); return; }
+                this.renderAuto();
+                this.pollAuto(1500);
+            };
+            await this.loadAuto();
+            this.pollAuto(60000);
+        }
+
+        async loadAuto() {
+            const before = JSON.stringify(this.auto && this.auto.players.map((p) => p.updated_at));
+            try { this.auto = await this.source.autoUpdate(); } catch (e) { return; }
+            this.renderAuto();
+            if (before && this.filters && before !== JSON.stringify(this.auto.players.map((p) => p.updated_at))) this.refreshStored();
+        }
+
+        pollAuto(ms) {
+            clearTimeout(this.autoTimer);
+            this.autoTimer = setTimeout(async () => { await this.loadAuto(); this.pollAuto(this.auto && this.auto.running ? 1500 : 60000); }, ms);
+        }
+
+        // New matches were stored in the background
+        async refreshStored() {
+            try { this.filters = await this.source.historyFilters(); } catch (e) { return; }
+            $('storedCount').textContent = num(this.filters.counts && this.filters.counts.matches);
+            this.renderFilters();
+            this.stats.reset(); this.review.reset(); this.heat.cache.clear();
+            if (!$('storedPanel').hidden) this.loadStoredPage(this.stored.page);
+        }
+
+        renderAuto() {
+            if (!this.auto) return;
+            const on = this.auto.players.filter((p) => p.auto_update).length;
+            $('autoTitle').textContent = on ? t('autoOn', { n: on }) : t('autoOff');
+            $('autoHint').textContent = num(this.auto.hours) > 0 ? t('autoHint', { n: num(this.auto.hours) }) : t('autoDisabled');
+            $('autoNow').disabled = !on || this.auto.running;
+            $('autoNow').textContent = t(this.auto.running ? 'autoRunning' : 'autoNow');
+            const status = (p) => (!p.auto_update ? '' : p.update_error ? I18n.message(p.update_error) : p.updated_at ? t('autoLast', { time: fmtDate({ created_at: p.updated_at }) }) : t('autoWaiting'));
+            $('autoList').innerHTML = this.auto.players.map((p) => `<label><input type="checkbox" data-auto="${esc(p.account_id)}" ${p.auto_update ? 'checked' : ''}><span>${esc(p.name)}<small class="${p.update_error && p.auto_update ? 'bad' : ''}">${esc(status(p))}</small></span></label>`).join('');
+        }
+
+        openMatch(ref, key) { if ($('main').dataset.view === 'stats') this.showView('map'); return this.loadMatch(ref, key); }
 
         async setupStored() {
             try { this.filters = await this.source.historyFilters(); } catch (e) { return 0; }
@@ -297,9 +352,10 @@
             if (token !== this.storedToken) return; // a newer filter or page was requested meanwhile
             this.stored.page = res.page;
             const keyOf = (m) => `s-${m.match_id}-${m.account_id}`;
-            $('storedList').innerHTML = res.items.map((m) => this.matchHtml(
+            const hide = { map: !!params.map, player: !!params.player || this.filters.players.length < 2 };
+            $('storedList').innerHTML = res.items.length ? this.listHead() + res.items.map((m) => this.matchHtml(
                 { map: m.map_name, player: m.name, date: m.date, created_at: m.created_at, mode: m.game_mode, kills: m.kills, knocks: m.knocks, damage: m.damage, survived: m.survived, rank: m.rank },
-                keyOf(m), { mid: m.match_id, acc: m.account_id })).join('') || `<p class="empty">${esc(t('noStored'))}</p>`;
+                keyOf(m), { mid: m.match_id, acc: m.account_id }, hide)).join('') : `<p class="empty">${esc(t('noStored'))}</p>`;
             $('pageInfo').textContent = t('pageInfo', { page: num(res.page), pages: num(res.pages) });
             $('pagePrev').disabled = res.page <= 1;
             $('pageNext').disabled = res.page >= res.pages;
@@ -350,6 +406,8 @@
                 this.renderLobby();
                 this.selectPlayer(meta.searched_nick);
                 this.setTime(null);
+                if ($('main').dataset.view === 'review') this.fitMap();
+                this.renderOpenView();
             } catch (err) {
                 if (!stale()) this.notice(I18n.message(err.message) || t('matchFailed'));
             } finally {
@@ -411,7 +469,7 @@
             this.nick = nick;
             this.renderSquad();
             this.renderPlayer();
-            if (this.time === null) this.focusRoute();
+            if (this.time === null && $('main').dataset.view !== 'review') this.focusRoute();
             this.render();
             this.updateHeatmap();
         }
@@ -630,6 +688,7 @@
                 const s = this.screen(loc), d = Math.hypot(m.x - s.x, m.y - s.y);
                 if (d < best) { best = d; html = make(); }
             };
+            if ($('main').dataset.view === 'review') { tip.hidden = true; return; }
             const visible = this.player().timeline.filter((e) => this.time === null || (e.t !== null && e.t <= this.time));
             for (const e of visible) {
                 near(e.loc, () => {
@@ -711,6 +770,7 @@
             if (this.mapImg) ctx.drawImage(this.mapImg, this.offsetX, this.offsetY, size, size);
             if (this.heat.image) ctx.drawImage(this.heat.image, this.offsetX, this.offsetY, size, size);
 
+            if ($('main').dataset.view === 'review') { this.review.draw(ctx); return; }
             if (this.layers.plane && this.data.planePath) this.drawPlane(ctx);
             const zone = replaying ? PubgReplay.zoneAt(this.replay, now) : null;
             if (this.layers.zones) { if (replaying) this.drawZone(ctx, zone, w, h); else this.data.phases.forEach((p) => this.drawCircle(ctx, p.white, 'rgba(255,255,255,0.55)', 1.5)); }
@@ -921,87 +981,6 @@
                 }
             }
         }
-
-        // --- Statistics over all matches of the selected player ---
-        async renderStats() {
-            const token = ++this.statsToken, el = $('stats');
-            if (!this.meta) return;
-            const s = this.meta.team_stats.find((x) => x.name === this.nick);
-            const player = { name: s.name, account_id: s.account_id || '' };
-            const key = player.account_id || player.name;
-            if (!this.statsData || this.statsData.key !== key) {
-                el.innerHTML = `<p class="muted">${esc(t('loading'))}</p>`;
-                let rows;
-                try { rows = await this.source.playerMatches(player); } catch (e) {
-                    if (token === this.statsToken) el.innerHTML = `<p class="error">${esc(I18n.message(e.message) || t('statsFailed'))}</p>`;
-                    return;
-                }
-                if (token !== this.statsToken) return;
-                this.statsData = { key, name: s.name, account_id: player.account_id, rows };
-                this.statsMode = '';
-            }
-            this.drawStats();
-        }
-
-        drawStats() {
-            const { rows, name, account_id: accountId } = this.statsData, el = $('stats');
-            const modes = [...new Set(rows.map((r) => r.mode))].sort();
-            const shown = this.statsMode ? rows.filter((r) => r.mode === this.statsMode) : rows;
-            const S = PubgStats.summarize(shown);
-            const totals = [
-                ['wins', `${S.wins}`], ['top10', fmtPct(S.top10)], ['kd', fmtDec(S.kd, 2)], ['killsPerMatch', fmtDec(S.killsPerMatch, 1)], ['avgDamage', fmtInt(S.avgDamage)],
-                ['avgRank', fmtDec(S.avgRank, 1)], ['headshotRate', fmtPct(S.headshotRate)], ['longest', t('meters', { n: fmtInt(S.longest) })], ['avgSurvived', fmtClock(Math.round(S.avgSurvived))],
-            ];
-            const table = (title, groups, label) => `<section><h3>${esc(t(title))}</h3><table><thead><tr><th scope="col"></th>${['matches', 'wins', 'avgRank', 'killsPerMatch', 'avgDamage'].map((k) => `<th scope="col">${esc(t(k))}</th>`).join('')}</tr></thead><tbody>${
-                groups.map((g) => `<tr><td>${esc(label(g.key))}</td><td>${g.matches}</td><td>${g.wins}</td><td>${fmtDec(g.avgRank, 1)}</td><td>${fmtDec(g.killsPerMatch, 1)}</td><td>${fmtInt(g.avgDamage)}</td></tr>`).join('')}</tbody></table></section>`;
-            const metrics = ['damage', 'kills', 'survived'];
-            const m = this.statsMetric;
-            const fmt = (v) => (m === 'survived' ? fmtClock(num(v)) : fmtInt(v));
-            const bars = [...shown].reverse();
-            const peak = Math.max(...bars.map((r) => num(r[m])), 1);
-            const step = m === 'survived' ? Math.max(300, Math.ceil(peak / 3 / 300) * 300) : niceStep(peak / 3);
-            const max = Math.ceil(peak / step) * step;
-            const lines = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
-            el.innerHTML = `
-                <div class="stats-head"><h2>${esc(t('statsOf', { name, n: S.matches }))}</h2>
-                    <select id="statsMode" aria-label="${esc(t('mode'))}"><option value="">${esc(t('allModes'))}</option>${modes.map((x) => `<option value="${esc(x)}" ${x === this.statsMode ? 'selected' : ''}>${esc(fmtMode(x))}</option>`).join('')}</select></div>
-                ${shown.length ? `<dl class="totals">${totals.map(([k, v]) => `<div${k === 'kd' ? ` title="${esc(t('kdHint'))}"` : ''}><dt>${esc(t(k))}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-                <div class="chart-head"><h3>${esc(t('perMatch'))}</h3><div class="seg small" role="group">${metrics.map((k) => `<button type="button" data-metric="${k}" aria-pressed="${k === m}">${esc(t(k))}</button>`).join('')}</div></div>
-                <div class="chart"><div class="grid">${lines.map((v) => `<span style="top:${(100 - v / max * 100).toFixed(2)}%">${v ? esc(fmt(v)) : ''}</span>`).join('')}</div>
-                    <div class="bars">${bars.map((r, i) => `<button type="button" data-bar="${i}" class="${num(r.rank) === 1 ? 'win' : ''}" style="--h:${(num(r[m]) / max * 100).toFixed(2)}%" aria-label="${esc(`${r.map_name}, ${fmtDate(r)}, ${t(m)} ${fmt(r[m])}`)}"></button>`).join('')}</div>
-                    <div class="tooltip" id="barTip" hidden></div></div>
-                <p class="muted">${esc(t('oldNew'))}</p>
-                <div class="tables">${table('byMap', PubgStats.groupBy(shown, 'map_name'), (k) => k)}${table('byMode', PubgStats.groupBy(shown, 'mode'), fmtMode)}</div>` : `<p class="muted">${esc(t('noStats'))}</p>`}`;
-            $('statsMode').onchange = (e) => { this.statsMode = e.target.value; this.drawStats(); };
-            if (!shown.length) return;
-            el.querySelectorAll('[data-metric]').forEach((b) => { b.onclick = () => { this.statsMetric = b.dataset.metric; this.drawStats(); el.querySelector(`[data-metric="${this.statsMetric}"]`).focus(); }; });
-            const box = el.querySelector('.bars'), tip = $('barTip');
-            const showTip = (e) => {
-                const b = e.target.closest('[data-bar]');
-                tip.hidden = !b;
-                if (!b) return;
-                const r = bars[+b.dataset.bar];
-                tip.innerHTML = `<b>${esc(r.map_name)} ${esc(t('place', { n: num(r.rank) }))}</b>${esc(fmtDate(r))}<br>${esc(t('damage'))} ${fmtInt(r.damage)}<br>${esc(t('kills'))} ${num(r.kills)}<br>${esc(t('survived'))} ${fmtClock(num(r.survived))}`;
-                tip.style.left = `${clamp(b.offsetLeft + b.offsetWidth + 6, 0, Math.max(0, box.offsetWidth - tip.offsetWidth))}px`;
-                tip.style.top = '0';
-            };
-            box.onpointerover = showTip;
-            box.addEventListener('focusin', showTip);
-            box.onpointerleave = () => { tip.hidden = true; };
-            box.onclick = (e) => {
-                const b = e.target.closest('[data-bar]');
-                if (!b) return;
-                const r = bars[+b.dataset.bar];
-                const recent = this.recent.find((x) => x.match_id === r.match_id);
-                this.openMatch({ match_id: r.match_id, account_id: accountId || r.account_id }, recent ? `r-${num(recent.id)}` : `s-${r.match_id}-${accountId}`);
-            };
-        }
-    }
-
-    // 1, 2, 5, 10, 20, 50, ... not smaller than v
-    function niceStep(v) {
-        const p = 10 ** Math.floor(Math.log10(Math.max(1, v)));
-        return [1, 2, 5, 10].map((k) => k * p).find((s) => s >= v) || 1;
     }
 
     window.tracker = new Tracker();

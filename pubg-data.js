@@ -28,8 +28,12 @@
     const STORE_KEY = 'pubgTrackerSession';
     const KEY_KEY = 'pubgTrackerApiKey';
     const MAX_MATCHES = 20;
+    const SEASON_REQUESTS_PER_MINUTE = 6; // leaves room for searches
+    const PubgSeasons = (typeof module === 'object' && module.exports) ? require('./seasons.js') : globalThis.PubgSeasons;
 
-    class PubgApiError extends Error {}
+    class PubgApiError extends Error {
+        constructor(message, status) { super(message); this.status = status; }
+    }
 
     function formatDate(iso) {
         const d = new Date(iso);
@@ -130,10 +134,10 @@
             if (res.status !== 429 || attempt === 2) break;
             await new Promise((r) => setTimeout(r, 5000));
         }
-        if (res.status === 401) throw new PubgApiError('PUBG API rejected the key (401). Check your API key.');
-        if (res.status === 404) throw new PubgApiError('Not found (404). Check the nickname (it is case-sensitive) and the platform.');
-        if (res.status === 429) throw new PubgApiError('PUBG API rate limit reached (429). Wait a minute and try again.');
-        if (!res.ok) throw new PubgApiError(`PUBG API error ${res.status}`);
+        if (res.status === 401) throw new PubgApiError('PUBG API rejected the key (401). Check your API key.', 401);
+        if (res.status === 404) throw new PubgApiError('Not found (404). Check the nickname (it is case-sensitive) and the platform.', 404);
+        if (res.status === 429) throw new PubgApiError('PUBG API rate limit reached (429). Wait a minute and try again.', 429);
+        if (!res.ok) throw new PubgApiError(`PUBG API error ${res.status}`, res.status);
         return res.json();
     }
 
@@ -175,6 +179,13 @@
         return res.json();
     }
 
+    async function postJson(url, body) {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || `${res.status}`);
+        return data;
+    }
+
     const query = (params) => Object.entries(params)
         .filter(([, v]) => v !== undefined && v !== null && v !== '')
         .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
@@ -191,6 +202,17 @@
         mapUrl(map, q) { return `fetch_image?${query({ map_id: map, q })}`; }
         dictionaries() { return getJson('dictionaries', 'Dictionaries').catch(() => ({})); }
         // Local match database
+        autoUpdate() { return getJson('api/auto_update', 'Automatic update'); }
+        async setAutoUpdate(player, on) { return postJson('api/auto_update', { account_id: player.account_id, on }); }
+        async updateNow() { return postJson('api/auto_update/now', {}); }
+        seasons(player, count) { return getJson(`api/seasons?${query({ account_id: player.account_id, count })}`, 'Seasons'); }
+        // Landings and deaths of the squad in every stored match on a map. The server answers in parts
+        async review(meta, player, extract, fromTelemetry, onProgress) {
+            for (;;) {
+                const res = await getJson(`api/review?${query({ account_id: player.account_id, map: meta.map })}`, 'Squad review');
+                if (!res.pending || onProgress(res.matches.length, res.matches.length + res.pending) === false) return res;
+            }
+        }
         history(params) { return getJson(`api/history?${query(params || {})}`, 'Stored matches'); }
         historyFilters() { return getJson('api/history/filters', 'Stored matches'); }
         // One row per stored match of this player, newest first
@@ -201,11 +223,61 @@
         }
     }
 
+    // Browser version of SeasonLoader in app.py. Finished seasons do not change, so they are kept in localStorage
+    class SeasonLoader {
+        constructor(platform, key, fetchImpl) {
+            this.base = `https://api.pubg.com/shards/${encodeURIComponent(platform || 'steam')}`;
+            this.key = key; this.fetch = fetchImpl || fetch.bind(globalThis);
+            this.sent = []; this.stats = new Map(); this.jobs = new Map(); this.error = null;
+        }
+        async get(url) {
+            if (this.sent.length >= SEASON_REQUESTS_PER_MINUTE) await new Promise((r) => setTimeout(r, Math.max(0, 60000 - (Date.now() - this.sent.shift()))));
+            this.sent.push(Date.now());
+            return apiGet(url, this.key, this.fetch);
+        }
+        async state(accountId, count) {
+            if (!this.list) this.list = PubgSeasons.parseSeasons(await this.get(`${this.base}/seasons`));
+            const seasons = this.list.slice(0, count), id = (s) => `${accountId}|${s.id}`;
+            for (const s of seasons) {
+                const saved = !s.current && !this.stats.has(id(s)) && storage.get('localStorage', `pubgTrackerSeason|${id(s)}`);
+                if (saved) this.stats.set(id(s), saved);
+                if (!this.stats.has(id(s)) && !this.error) this.jobs.set(id(s), { accountId, season: s });
+            }
+            this.run();
+            const error = this.error;
+            this.error = null; // the next call tries again
+            return {
+                seasons: seasons.map((s) => ({ number: s.number, current: s.current, stats: this.stats.get(id(s)) || null })),
+                total: this.list.length, pending: error ? 0 : seasons.filter((s) => !this.stats.has(id(s))).length, error,
+            };
+        }
+        async run() {
+            if (this.running) return;
+            this.running = true;
+            try {
+                for (const [k, { accountId, season }] of this.jobs) {
+                    const url = `${this.base}/players/${encodeURIComponent(accountId)}/seasons/${encodeURIComponent(season.id)}`;
+                    const load = (u, name) => this.get(u).then((r) => PubgSeasons.playedModes(r, name)).catch((e) => {
+                        if (e.status === 400 || e.status === 404) return {}; // no such stats for this season
+                        throw e;
+                    });
+                    const stats = { normal: await load(url, 'gameModeStats'), ranked: await load(`${url}/ranked`, 'rankedGameModeStats') };
+                    this.stats.set(k, stats);
+                    if (!season.current) storage.set('localStorage', `pubgTrackerSeason|${k}`, stats);
+                    this.jobs.delete(k);
+                }
+            } catch (e) {
+                this.error = e.message;
+                this.jobs.clear();
+            } finally { this.running = false; }
+        }
+    }
+
     // Matches are kept in sessionStorage; telemetry and map images are fetched straight from PUBG / GitHub
     class BrowserSource {
         constructor(session) {
             this.session = session; this.mode = session.demo ? 'demo' : 'browser'; this.stored = false;
-            this.heatCache = new Map();
+            this.heatCache = new Map(); this.reviewCache = new Map();
         }
         async list() { return this.session.matches.map(listItem); }
         async meta(i) {
@@ -221,9 +293,27 @@
             const rows = [];
             for (const m of this.session.matches) {
                 const s = m.team_stats.find((t) => (player.account_id && t.account_id ? t.account_id === player.account_id : t.name === player.name));
-                if (s) rows.push(Object.assign({}, s, { match_id: m.match_id, map: m.map, map_name: m.map_name, mode: m.mode, created_at: m.created_at || '', date: m.date }));
+                if (s) rows.push(Object.assign({}, s, { mates: m.team_stats.filter((t) => t !== s).map((t) => t.name), match_id: m.match_id, map: m.map, map_name: m.map_name, mode: m.mode, created_at: m.created_at || '', date: m.date }));
             }
             return rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+        }
+        async review(meta, player, extract, fromTelemetry, onProgress) {
+            const same = this.session.matches.filter((m) => m.map === meta.map && m.team_stats.some((t) => (player.account_id ? t.account_id === player.account_id : t.name === player.name)));
+            const matches = [];
+            for (const [i, m] of same.entries()) {
+                if (!this.reviewCache.has(m.match_id)) {
+                    if (onProgress(i, same.length) === false) break;
+                    try { this.reviewCache.set(m.match_id, fromTelemetry(m, await this.telemetry(m), extract)); } catch (e) { continue; }
+                }
+                matches.push(this.reviewCache.get(m.match_id));
+            }
+            return { map: meta.map, stored_matches: same.length, missing_telemetry: same.length - matches.length, pending: 0, matches };
+        }
+        // Season stats come one by one, because the API allows 10 requests a minute
+        async seasons(player, count) {
+            if (this.mode === 'demo') return getJson('demo/seasons.json', 'Seasons').then((r) => (player.account_id === r.account_id ? r : { seasons: [], total: 0, pending: 0, error: null }));
+            if (!this.seasonLoader) this.seasonLoader = new SeasonLoader(this.session.platform, apiKey.get());
+            return this.seasonLoader.state(player.account_id, count);
         }
         // No database here: aggregate the matches of this session that were played on the same map
         async heatmapAll(meta, player, extract, onProgress) {
@@ -280,8 +370,8 @@
         return null;
     }
 
-    function saveSession(matches, demo) {
-        return storage.set('sessionStorage', STORE_KEY, { matches, demo: !!demo });
+    function saveSession(matches, demo, platform) {
+        return storage.set('sessionStorage', STORE_KEY, { matches, demo: !!demo, platform: platform || '' });
     }
     function clearSession() { storage.del('sessionStorage', STORE_KEY); }
 
@@ -302,6 +392,6 @@
 
     return {
         MAP_NAMES, MAP_ASSETS, TELEMETRY_URL, PubgApiError, summarizeMatch, participantStats, formatDate, loadMatchesDirect,
-        ServerSource, BrowserSource, serverInfo, detectMode, getSource, saveSession, clearSession, loadDemo, apiKey, listItem,
+        ServerSource, BrowserSource, SeasonLoader, serverInfo, detectMode, getSource, saveSession, clearSession, loadDemo, apiKey, listItem,
     };
 });

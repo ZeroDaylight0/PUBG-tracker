@@ -1,0 +1,12 @@
+.git
+.github
+.env
+.env.*
+.venv
+storage
+maps
+vers
+docs
+tests
+tools
+**/__pycache__

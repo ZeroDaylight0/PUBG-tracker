@@ -1,0 +1,14 @@
+services:
+  tracker:
+    build: .
+    image: pubg-tracker
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Only this computer: the tracker has no login
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - tracker-data:/data
+
+volumes:
+  tracker-data:

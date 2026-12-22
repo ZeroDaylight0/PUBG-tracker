@@ -42,5 +42,47 @@
             .sort((a, b) => b.matches - a.matches || a.key.localeCompare(b.key));
     }
 
-    return { summarize, groupBy };
+    // What the verdict looks at. better: 1 = more is better, -1 = less is better
+    const TREND = [
+        { key: 'killsPerMatch', of: (r) => n(r.kills), better: 1 },
+        { key: 'avgDamage', of: (r) => n(r.damage), better: 1 },
+        { key: 'avgRank', of: (r) => n(r.rank), better: -1 },
+        { key: 'avgSurvived', of: (r) => n(r.survived), better: 1 },
+    ];
+    const TREND_MAX = 20, TREND_MIN = 5;
+
+    // The latest matches against the same number of matches before them. rows: newest first.
+    // A change counts only when it is above 10% and above the usual scatter between matches (1.5 standard errors).
+    function trend(rows) {
+        const size = Math.min(TREND_MAX, Math.floor(rows.length / 2));
+        if (size < TREND_MIN) return null;
+        const now = rows.slice(0, size), before = rows.slice(size, size * 2);
+        const stat = (list, of) => {
+            const v = list.map(of), mean = v.reduce((a, b) => a + b, 0) / v.length;
+            return { mean, error2: v.reduce((a, b) => a + (b - mean) ** 2, 0) / (v.length - 1) / v.length };
+        };
+        const changes = TREND.map(({ key, of, better }) => {
+            const a = stat(now, of), b = stat(before, of), diff = a.mean - b.mean;
+            const real = Math.abs(diff) > Math.max(0.1 * Math.abs(b.mean), 1.5 * Math.sqrt(a.error2 + b.error2));
+            return { key, now: a.mean, before: b.mean, diff, sign: real ? Math.sign(diff) * better : 0 };
+        });
+        const score = changes.reduce((s, c) => s + c.sign, 0);
+        return { size, changes, verdict: score >= 2 ? 'better' : score <= -2 ? 'worse' : 'same' };
+    }
+
+    // Best single matches: [{ key, row }]
+    function records(rows) {
+        return ['kills', 'damage', 'longest', 'headshots'].map((key) => ({
+            key, row: rows.reduce((best, r) => (n(r[key]) > n(best && best[key]) ? r : best), null),
+        })).filter((r) => r.row);
+    }
+
+    // Results with every teammate, most matches together first. row.mates: names
+    function withMates(rows) {
+        const groups = new Map();
+        for (const r of rows) for (const name of r.mates || []) groups.set(name, [...(groups.get(name) || []), r]);
+        return [...groups].map(([key, g]) => Object.assign({ key }, summarize(g))).sort((a, b) => b.matches - a.matches || a.key.localeCompare(b.key));
+    }
+
+    return { summarize, groupBy, trend, records, withMates };
 });

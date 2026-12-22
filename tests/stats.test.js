@@ -34,3 +34,28 @@ test('both languages have the same texts and placeholders', () => {
     const vars = (s) => (s.match(/\{\w+\}/g) || []).sort();
     for (const k of Object.keys(en)) assert.deepStrictEqual(vars(ru[k]), vars(en[k]), k);
 });
+
+const match = (kills, damage, rank, survived) => ({ kills, damage, rank, survived });
+const block = (n, k) => Array.from({ length: n }, (_, i) => match(k + (i % 2), k * 100 + (i % 3) * 20, 20 - k * 3 - (i % 2), 600 + k * 200 + (i % 2) * 30));
+
+test('trend compares the latest matches with the ones before them', () => {
+    assert.strictEqual(S.trend(block(9, 1)), null);
+    const up = S.trend([...block(6, 3), ...block(6, 1)]);
+    assert.deepStrictEqual([up.size, up.verdict, up.changes.map((c) => c.sign)], [6, 'better', [1, 1, 1, 1]]);
+    assert.strictEqual(S.trend([...block(6, 1), ...block(6, 3)]).verdict, 'worse');
+    assert.strictEqual(S.trend([...block(6, 2), ...block(6, 2)]).verdict, 'same');
+    // At most 20 against 20, older matches are left out
+    assert.strictEqual(S.trend([...block(20, 3), ...block(20, 1), ...block(60, 5)]).verdict, 'better');
+});
+
+test('one lucky match is not a trend', () => {
+    const rows = [match(12, 1500, 10, 900), ...Array.from({ length: 11 }, () => match(1, 150, 10, 900))];
+    assert.deepStrictEqual([S.trend(rows).verdict, S.trend(rows).changes[0].sign], ['same', 0]);
+});
+
+test('records and teammates', () => {
+    assert.deepStrictEqual(S.records(rows).map((r) => [r.key, r.row[r.key]]), [['kills', 4], ['damage', 500], ['longest', 300], ['headshots', 2]]);
+    assert.deepStrictEqual(S.records([]), []);
+    const withNames = rows.map((r, i) => ({ ...r, mates: i ? ['Bravo', 'Cat'].slice(0, i) : ['Cat'] }));
+    assert.deepStrictEqual(S.withMates(withNames).map((g) => [g.key, g.matches, g.wins]), [['Bravo', 2, 0], ['Cat', 2, 1]]);
+});
