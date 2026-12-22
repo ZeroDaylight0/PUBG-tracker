@@ -17,7 +17,7 @@
         <symbol id="i-fit" viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></symbol>
     </svg>
 
-    <header class="bar">
+    <header class="bar glass" data-lens>
         <a class="btn" href="start.html"><svg class="icon"><use href="#i-search"/></svg><span data-i18n="newSearch"></span></a>
         <h1 id="matchTitle">PUBG Tracker</h1>
         <span id="modeBadge" class="badge" hidden></span>
@@ -29,7 +29,7 @@
     </header>
 
     <main id="main" data-view="map">
-        <section class="panel matches" aria-labelledby="matchesTitle">
+        <section class="panel matches glass" aria-labelledby="matchesTitle">
             <div class="panel-head">
                 <h2 id="matchesTitle" data-i18n="matches"></h2>
                 <div id="historyTabs" class="seg small" role="group" hidden>
@@ -57,7 +57,7 @@
             <div id="viewport">
                 <canvas id="mapCanvas"></canvas>
                 <div class="overlays">
-                    <details class="pop" id="layersPop">
+                    <details class="pop glass" data-lens id="layersPop">
                         <summary data-i18n="layers"></summary>
                         <div class="pop-body">
                             <label><input type="checkbox" data-layer="squad"><span data-i18n="squadRoutes"></span></label>
@@ -69,7 +69,7 @@
                             <div id="legend" class="legend"></div>
                         </div>
                     </details>
-                    <details class="pop" id="heatPop">
+                    <details class="pop glass" data-lens id="heatPop">
                         <summary data-i18n="heatmap"></summary>
                         <div class="pop-body">
                             <label><input type="checkbox" id="heatToggle"><span data-i18n="heatOn"></span></label>
@@ -81,7 +81,7 @@
                     </details>
                 </div>
                 <div id="feed" class="feed" aria-hidden="true"></div>
-                <div class="zoom">
+                <div class="zoom glass" data-lens>
                     <button type="button" id="zoomIn" data-i18n-label="zoomIn"><svg class="icon"><use href="#i-plus"/></svg></button>
                     <button type="button" id="zoomOut" data-i18n-label="zoomOut"><svg class="icon"><use href="#i-minus"/></svg></button>
                     <button type="button" id="zoomFit" data-i18n-label="fitMap"><svg class="icon"><use href="#i-fit"/></svg></button>
@@ -90,7 +90,7 @@
                 <div id="tooltip" class="tooltip" hidden></div>
                 <div id="loader" class="loader" role="status" hidden><i></i><span id="loaderText"></span></div>
             </div>
-            <div class="tape">
+            <div class="tape glass" data-lens>
                 <button type="button" id="playBtn" class="play"><svg class="icon"><use href="#i-play"/></svg></button>
                 <output id="clock">0:00</output>
                 <div id="tapeTrack" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" data-i18n-label="timeline"><canvas id="tapeCanvas"></canvas></div>
@@ -101,7 +101,7 @@
             </div>
         </section>
 
-        <aside class="panel side">
+        <aside class="panel side glass">
             <div class="panel-head"><h2 data-i18n="squad"></h2></div>
             <div id="squad" class="squad"></div>
             <div class="seg tabs" role="group">
@@ -114,7 +114,7 @@
             <div id="lobby" class="scroll details" hidden></div>
         </aside>
 
-        <section id="stats" class="scroll stats"></section>
+        <section id="stats" class="scroll stats glass"></section>
     </main>
 
     <script src="i18n.js"></script>
@@ -124,5 +124,6 @@
     <script src="replay.js"></script>
     <script src="stats.js"></script>
     <script src="app.js"></script>
+    <script src="glass.js"></script>
 </body>
 </html>

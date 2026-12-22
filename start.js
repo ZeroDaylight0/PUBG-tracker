@@ -110,10 +110,11 @@
             const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
             if (!w || !h) return;
             canvas.width = w * dpr; canvas.height = h * dpr;
-            const s = Math.max(w, h) * 1.12, ox = w / 2 - white.x * s, oy = h / 2 - white.y * s;
+            const wide = w > 900, s = Math.max(w * (wide ? 1.38 : 1.12), h * 1.12);
+            const cx = wide ? w * 0.64 : w / 2, cy = h / 2, ox = cx - white.x * s, oy = cy - white.y * s;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             if (map.naturalWidth) ctx.drawImage(map, ox, oy, s, s);
-            const cx = w / 2, cy = h / 2, r = white.r * s;
+            const r = white.r * s;
             const k = 1 - (1 - f) ** 3, blue = (0.62 + (white.r * 1.6 - 0.62) * k) * s;
             const bx = cx + 0.05 * s * (1 - k), by = cy - 0.03 * s * (1 - k);
             ctx.fillStyle = 'rgba(38, 92, 170, 0.42)';

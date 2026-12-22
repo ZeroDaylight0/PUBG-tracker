@@ -12,6 +12,8 @@
     const MIN_SCALE = 0.1, MAX_SCALE = 40;
     const STORED_PAGE_SIZE = 15;
     const TRAIL_SECONDS = 120;
+    // Snow and sand: the glass over these maps is darker, so white text stays readable
+    const BRIGHT_MAPS = new Set(['DihorOtok_Main', 'Desert_Main']);
     const PREFS_KEY = 'pubgTrackerLayers';
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -337,6 +339,7 @@
                 this.replay = replay.duration > 0 ? replay : null;
                 this.squadTracks = new Map(team.map((n) => [n, replay.tracks.find((tr) => tr.name === n)]));
                 this.meta = meta;
+                document.body.classList.toggle('bright-map', BRIGHT_MAPS.has(meta.map));
                 this.events = events;
                 this.time = null;
                 this.heat.image = null;
@@ -377,7 +380,7 @@
             const wanted = this.layers.hd ? 'high' : 'low';
             if (this.mapKey === `${mapId}-${wanted}`) return;
             // Nothing is remembered for a failed download, so the next match tries again
-            const show = (img, key) => { this.mapImg = img; this.mapKey = img ? key : ''; this.render(); };
+            const show = (img, key) => { this.mapImg = img; this.surround = null; this.mapKey = img ? key : ''; this.render(); };
             if (!this.mapKey || !this.mapKey.startsWith(`${mapId}-`) || wanted === 'low') {
                 const low = await this.loadImage(this.source.mapUrl(mapId, 'low'));
                 if (token !== this.loadToken) return;
@@ -524,6 +527,21 @@
         px(v) { return v / this.mapUnits * WORLD; }
         screen(p) { return { x: this.px(p.x) * this.scale + this.offsetX, y: this.px(p.y) * this.scale + this.offsetY }; }
 
+        // Part of the map that no panel covers. The map itself fills the window.
+        view() {
+            const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
+            const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+            const tape = box('.tape');
+            if (tape.width) { // hidden while the statistics are open: keep the last answer
+                const phone = matchMedia('(max-width: 900px)').matches;
+                const x0 = phone ? 0 : box('.matches').right, x1 = phone ? W : box('.side').left;
+                const y0 = box('.bar').bottom + scrollY, y1 = tape.top + scrollY;
+                this.free = { x: x0, y: y0, w: Math.max(80, x1 - x0), h: Math.max(80, y1 - y0) };
+            }
+            const f = this.free || { x: 0, y: 0, w: W, h: H };
+            return { ...f, cx: f.x + f.w / 2, cy: f.y + f.h / 2 };
+        }
+
         resize() {
             const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
             if (!w || !h) return; // hidden while the statistics are open
@@ -534,8 +552,8 @@
         }
 
         center(p) {
-            this.offsetX = this.canvas.clientWidth / 2 - this.px(p.x) * this.scale;
-            this.offsetY = this.canvas.clientHeight / 2 - this.px(p.y) * this.scale;
+            this.offsetX = this.view().cx - this.px(p.x) * this.scale;
+            this.offsetY = this.view().cy - this.px(p.y) * this.scale;
         }
 
         focusRoute() {
@@ -545,15 +563,16 @@
             let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
             for (const q of pts) { minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y); }
             const pad = this.mapUnits * 0.04;
-            this.scale = Math.min(this.canvas.clientWidth / this.px(maxX - minX + pad * 2), this.canvas.clientHeight / this.px(maxY - minY + pad * 2), 12);
+            const free = this.view();
+            this.scale = Math.min(free.w / this.px(maxX - minX + pad * 2), free.h / this.px(maxY - minY + pad * 2), 12);
             this.center({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 });
         }
 
         fitMap() {
-            const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+            const { w, h, cx, cy } = this.view();
             this.scale = Math.max(MIN_SCALE, Math.min(w, h) / WORLD);
-            this.offsetX = (w - WORLD * this.scale) / 2;
-            this.offsetY = (h - WORLD * this.scale) / 2;
+            this.offsetX = cx - WORLD * this.scale / 2;
+            this.offsetY = cy - WORLD * this.scale / 2;
         }
 
         focusOn(loc) {
@@ -563,7 +582,7 @@
             this.render();
         }
 
-        zoomAt(k, x = this.canvas.clientWidth / 2, y = this.canvas.clientHeight / 2) {
+        zoomAt(k, x = this.view().cx, y = this.view().cy) {
             const next = clamp(this.scale * k, MIN_SCALE, MAX_SCALE), f = next / this.scale;
             this.offsetX = x - (x - this.offsetX) * f;
             this.offsetY = y - (y - this.offsetY) * f;
@@ -685,6 +704,7 @@
                 const me = this.squadTracks.get(this.nick), at = me && PubgReplay.playerAt(me, now);
                 if (at) this.center(at);
             }
+            this.drawSurround(ctx, w, h);
             const size = WORLD * this.scale;
             ctx.fillStyle = '#1c211a';
             ctx.fillRect(this.offsetX, this.offsetY, size, size);
@@ -712,6 +732,21 @@
             if (replaying) this.drawSquad(ctx, team, now);
             this.renderFeed(now);
             this.drawTape(zone);
+        }
+
+        // Around the map: the map itself, enlarged and out of focus
+        drawSurround(ctx, w, h) {
+            if (!this.mapImg) return;
+            if (!this.surround) {
+                const c = this.surround = document.createElement('canvas');
+                c.width = c.height = 24;
+                const g = c.getContext('2d');
+                g.imageSmoothingQuality = 'high';
+                g.drawImage(this.mapImg, 0, 0, 24, 24);
+                g.fillStyle = 'rgba(8, 12, 14, 0.12)'; g.fillRect(0, 0, 24, 24);
+            }
+            const s = Math.max(w, h) * 1.15;
+            ctx.drawImage(this.surround, (w - s) / 2, (h - s) / 2, s, s);
         }
 
         drawCircle(ctx, c, color, width) {
@@ -847,7 +882,7 @@
             const x = (s) => s / R.duration * w;
             const top = 18, bottom = h - 2;
             const font = (weight) => `${weight} 13px 'Sofia Sans Condensed', sans-serif`;
-            ctx.fillStyle = '#1a1e18'; ctx.fillRect(0, top, w, bottom - top);
+            ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(0, top, w, bottom - top);
 
             const most = Math.max(1, ...R.zones.map((z) => z.alive));
             const area = () => {
@@ -856,9 +891,9 @@
                 for (const z of R.zones) { last = z.alive / most * (bottom - top - 4); ctx.lineTo(x(z.t), bottom - last); }
                 ctx.lineTo(w, bottom - last); ctx.lineTo(w, bottom); ctx.closePath();
             };
-            area(); ctx.fillStyle = '#4a5142'; ctx.fill();
+            area(); ctx.fillStyle = 'rgba(255,255,255,0.24)'; ctx.fill();
             if (this.time !== null) {
-                ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x(this.time), h); ctx.clip(); area(); ctx.fillStyle = '#8b7434'; ctx.fill(); ctx.restore();
+                ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x(this.time), h); ctx.clip(); area(); ctx.fillStyle = 'rgba(255,196,61,0.6)'; ctx.fill(); ctx.restore();
             }
 
             ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
@@ -867,7 +902,7 @@
                 const px = x(p.t), room = x(i + 1 < phases.length ? phases[i + 1].t : R.duration) - px;
                 ctx.fillStyle = 'rgba(76,157,240,0.8)'; ctx.fillRect(px, 2, 1.5, bottom - 2);
                 const label = t('phase', { n: i + 1 });
-                ctx.fillStyle = '#aeb19e'; ctx.font = font(400);
+                ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = font(400);
                 ctx.fillText(ctx.measureText(label).width + 8 < room ? label : String(i + 1), px + 5, 8);
             });
             for (const e of this.player().timeline) {
