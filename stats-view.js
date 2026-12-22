@@ -62,12 +62,8 @@
             const modes = [...new Set(rows.map((r) => r.mode))].sort();
             const shown = this.mode ? rows.filter((r) => r.mode === this.mode) : rows;
             const S = PubgStats.summarize(shown);
-            const totals = [
-                ['wins', `${S.wins}`], ['top10', fmtPct(S.top10)], ['kd', fmtDec(S.kd, 2)], ['killsPerMatch', fmtDec(S.killsPerMatch, 1)], ['avgDamage', fmtInt(S.avgDamage)],
-                ['avgRank', fmtDec(S.avgRank, 1)], ['headshotRate', fmtPct(S.headshotRate)], ['avgSurvived', fmtClock(Math.round(S.avgSurvived))],
-            ];
-            const table = (title, groups, label) => (groups.length ? `<section><h3>${esc(t(title))}</h3><table><thead><tr><th scope="col"></th>${['matches', 'wins', 'avgRank', 'killsPerMatch', 'avgDamage'].map((k) => `<th scope="col">${esc(t(k))}</th>`).join('')}</tr></thead><tbody>${
-                groups.map((g) => `<tr><td>${esc(label(g.key))}</td><td>${g.matches}</td><td>${g.wins}</td><td>${fmtDec(g.avgRank, 1)}</td><td>${fmtDec(g.killsPerMatch, 1)}</td><td>${fmtInt(g.avgDamage)}</td></tr>`).join('')}</tbody></table></section>` : '');
+            const table = (title, groups, label) => (groups.length ? `<section><h3>${esc(t(title))}</h3><div class="wide"><table><thead><tr><th scope="col"></th>${['matches', 'wins', 'avgRank', 'killsPerMatch', 'avgDamage'].map((k) => `<th scope="col">${esc(t(k))}</th>`).join('')}</tr></thead><tbody>${
+                groups.map((g) => `<tr><td>${esc(label(g.key))}</td><td>${g.matches}</td><td>${g.wins}</td><td>${fmtDec(g.avgRank, 1)}</td><td>${fmtDec(g.killsPerMatch, 1)}</td><td>${fmtInt(g.avgDamage)}</td></tr>`).join('')}</tbody></table></div></section>` : '');
             const m = this.metric;
             const fmt = (v) => (m === 'survived' ? fmtClock(num(v)) : fmtInt(v));
             const bars = [...shown].reverse();
@@ -75,18 +71,18 @@
             const step = m === 'survived' ? Math.max(300, Math.ceil(peak / 3 / 300) * 300) : niceStep(peak / 3);
             const max = Math.ceil(peak / step) * step;
             const lines = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
+            const T = PubgStats.trend(shown);
             el.innerHTML = `
-                <div class="stats-head"><h2>${esc(t('statsOf', { name: player.name, n: S.matches }))}</h2>
+                <div class="stats-head"><div><h2>${esc(t(T ? `trend_${T.verdict}` : 'statsTitle', { name: player.name }))}</h2><p class="muted">${esc(T ? t('trendOf', { all: S.matches, n: T.size }) : t('trendFew', { all: S.matches }))}</p></div>
                     <select id="statsMode" aria-label="${esc(t('mode'))}"><option value="">${esc(t('allModes'))}</option>${modes.map((x) => `<option value="${esc(x)}" ${x === this.mode ? 'selected' : ''}>${esc(fmtMode(x))}</option>`).join('')}</select></div>
-                ${shown.length ? `${this.trendHtml(shown)}
-                <dl class="totals">${totals.map(([k, v]) => `<div${k === 'kd' ? ` title="${esc(t('kdHint'))}"` : ''}><dt>${esc(t(k))}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-                <div class="chart-head"><h3>${esc(t('perMatch'))}</h3>${seg('metric', ['damage', 'kills', 'survived'].map((k) => [k, t(k)]), m)}</div>
+                ${shown.length ? `${this.totalsHtml(shown, S, T)}
+                <div class="split"><section><div class="chart-head"><h3>${esc(t('perMatch'))}</h3>${seg('metric', ['damage', 'kills', 'survived'].map((k) => [k, t(k)]), m)}</div>
                 <div class="chart"><div class="grid">${lines.map((v) => `<span style="top:${(100 - v / max * 100).toFixed(2)}%">${v ? esc(fmt(v)) : ''}</span>`).join('')}</div>
                     <div class="bars">${bars.map((r, i) => `<button type="button" data-bar="${i}" class="${num(r.rank) === 1 ? 'win' : ''}" style="--h:${(num(r[m]) / max * 100).toFixed(2)}%" aria-label="${esc(`${r.map_name}, ${fmtDate(r)}, ${t(m)} ${fmt(r[m])}`)}"></button>`).join('')}</div>
                     <div class="tooltip" id="barTip" hidden></div></div>
-                <p class="muted">${esc(t('oldNew'))}</p>` : `<p class="muted">${esc(t('noStats'))}</p>`}
+                <p class="muted"><i class="key"></i>${esc(t('oldNew'))}</p></section>${this.recordsHtml(shown)}</div>` : `<p class="muted">${esc(t('noStats'))}</p>`}
                 <section id="seasons" class="seasons"></section>
-                ${shown.length ? `<div class="tables">${table('byMap', PubgStats.groupBy(shown, 'map_name'), (k) => k)}${table('withMates', PubgStats.withMates(shown).slice(0, 10), (k) => k)}${table('byMode', PubgStats.groupBy(shown, 'mode'), fmtMode)}${this.recordsHtml(shown)}</div>` : ''}`;
+                ${shown.length ? `<div class="tables">${table('byMap', PubgStats.groupBy(shown, 'map_name'), (k) => k)}${table('withMates', PubgStats.withMates(shown).slice(0, 10), (k) => k)}${modes.length > 1 && !this.mode ? table('byMode', PubgStats.groupBy(shown, 'mode'), fmtMode) : ''}</div>` : ''}`;
             this.drawSeasons();
             $('statsMode').onchange = (e) => { this.mode = e.target.value; this.draw(); };
             if (!shown.length) return;
@@ -95,17 +91,16 @@
             this.setupBars(el.querySelector('.bars'), bars);
         }
 
-        // The conclusion: is the player doing better than before
-        trendHtml(rows) {
-            const T = PubgStats.trend(rows);
-            if (!T) return `<p class="muted trend-none">${esc(t('trendFew'))}</p>`;
-            return `<section class="trend"><div><h3>${esc(t(`trend_${T.verdict}`))}</h3><p class="muted">${esc(t('trendOf', { n: T.size }))}</p></div><dl>${T.changes.map((c) => `<div class="${c.sign > 0 ? 'up' : c.sign < 0 ? 'down' : ''}"><dt>${esc(t(c.key))}</dt><dd>${esc(FORMAT[c.key](c.now))}</dd><dd class="was">${esc(t('was', { v: FORMAT[c.key](c.before) }))}</dd></div>`).join('')}</dl></section>`;
+        // All matches in big, the latest against the ones before them in small
+        totalsHtml(rows, S, T) {
+            const now = T && PubgStats.summarize(rows.slice(0, T.size)), before = T && PubgStats.summarize(rows.slice(T.size, T.size * 2));
+            const sign = (key) => { const c = T.changes.find((x) => x.key === key); return c && c.sign ? (c.sign > 0 ? 'up' : 'down') : ''; };
+            return `<dl class="totals">${['killsPerMatch', 'avgDamage', 'avgRank', 'avgSurvived', 'kd', 'winRate', 'top10', 'headshotRate'].map((k) => `<div${k === 'kd' ? ` title="${esc(t('kdHint'))}"` : ''}><dt>${esc(t(k))}</dt><dd>${esc(FORMAT[k](S[k]))}</dd>${T ? `<dd class="then">${esc(t('was', { v: FORMAT[k](before[k]) }))}<br><b class="${sign(k)}">${esc(t('became', { v: FORMAT[k](now[k]) }))}</b></dd>` : ''}</div>`).join('')}</dl>`;
         }
 
         recordsHtml(rows) {
             const show = { kills: fmtInt, damage: fmtInt, headshots: fmtInt, longest: (v) => t('meters', { n: fmtInt(v) }) };
-            const label = { kills: 'kills', damage: 'damage', headshots: 'headshots', longest: 'longest' };
-            return `<section><h3>${esc(t('records'))}</h3><table class="records"><tbody>${PubgStats.records(rows).map(({ key, row }) => `<tr><td>${esc(t(label[key]))}</td><td><b>${esc(show[key](row[key]))}</b></td><td><button type="button" class="btn" data-record="${esc(row.match_id)}">${esc(`${row.map_name}, ${fmtDate(row)}`)}</button></td></tr>`).join('')}</tbody></table></section>`;
+            return `<section><h3>${esc(t('records'))}</h3><div class="records">${PubgStats.records(rows).map(({ key, row }) => `<button type="button" data-record="${esc(row.match_id)}"><span>${esc(t(key))}</span><small>${esc(`${row.map_name}, ${fmtDate(row)}`)}</small><b>${esc(show[key](row[key]))}</b></button>`).join('')}</div></section>`;
         }
 
         // --- Seasons ---

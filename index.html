@@ -17,23 +17,27 @@
         <symbol id="i-fit" viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></symbol>
     </svg>
 
-    <header class="bar glass" data-lens>
-        <a class="btn" href="start.html"><svg class="icon"><use href="#i-search"/></svg><span data-i18n="newSearch"></span></a>
-        <h1 id="matchTitle">PUBG Tracker</h1>
+    <header class="bar">
+        <a class="brand" href="start.html" data-i18n-label="newSearch">PUBG Tracker</a>
         <span id="modeBadge" class="badge" hidden></span>
-        <div class="seg" role="group">
-            <button type="button" data-view="map" aria-pressed="true" data-i18n="map"></button>
+        <nav class="nav">
+            <button type="button" data-view="map" aria-pressed="true" data-i18n="matches"></button>
             <button type="button" data-view="stats" aria-pressed="false" data-i18n="matchStats"></button>
             <button type="button" data-view="review" aria-pressed="false" data-i18n="review"></button>
-        </div>
-        <button type="button" id="langBtn" class="btn quiet" data-i18n="switchLang"></button>
+        </nav>
+        <label class="who"><span data-i18n="player"></span><select id="who"></select></label>
+        <form id="find" class="find" role="search">
+            <input type="text" id="findNick" autocomplete="off" autocapitalize="off" spellcheck="false" data-i18n-label="findPlayer" data-i18n-placeholder="findPlayer">
+            <button type="submit" class="btn" data-i18n-label="load"><svg class="icon"><use href="#i-search"/></svg></button>
+        </form>
+        <button type="button" id="langBtn" class="btn" data-i18n="switchLang"></button>
     </header>
 
     <main id="main" data-view="map">
-        <section class="panel matches glass" aria-labelledby="matchesTitle">
-            <div class="panel-head">
-                <h2 id="matchesTitle" data-i18n="matches"></h2>
-                <div id="historyTabs" class="seg small" role="group" hidden>
+        <section class="matches" aria-labelledby="listTitle">
+            <div class="list-head">
+                <h2 id="listTitle" data-i18n="latest"></h2>
+                <div id="historyTabs" class="seg" role="group" hidden>
                     <button type="button" data-tab="recent" aria-pressed="true" data-i18n="latest"></button>
                     <button type="button" data-tab="stored" aria-pressed="false"><span data-i18n="stored"></span> <span id="storedCount"></span></button>
                 </div>
@@ -46,7 +50,7 @@
                     <select id="fltMode" data-i18n-label="mode"></select>
                 </div>
                 <div id="storedList" class="scroll list"></div>
-                <div class="pager">
+                <div class="pager" id="pager">
                     <button type="button" id="pagePrev" class="btn quiet" data-i18n="prev"></button>
                     <span id="pageInfo"></span>
                     <button type="button" id="pageNext" class="btn quiet" data-i18n="next"></button>
@@ -60,56 +64,46 @@
             </details>
         </section>
 
-        <section class="stage" aria-labelledby="matchTitle">
-            <div id="viewport">
-                <canvas id="mapCanvas"></canvas>
-                <div class="overlays">
-                    <details class="pop glass" data-lens id="layersPop">
-                        <summary data-i18n="layers"></summary>
-                        <div class="pop-body">
-                            <label><input type="checkbox" data-layer="squad"><span data-i18n="squadRoutes"></span></label>
-                            <label><input type="checkbox" data-layer="zones"><span data-i18n="zones"></span></label>
-                            <label><input type="checkbox" data-layer="plane"><span data-i18n="planePath"></span></label>
-                            <label><input type="checkbox" data-layer="others"><span data-i18n="others"></span></label>
-                            <label><input type="checkbox" data-layer="follow"><span data-i18n="follow"></span></label>
-                            <label><input type="checkbox" data-layer="hd"><span><span data-i18n="hdMap"></span> <small data-i18n="hdHint"></small></span></label>
-                            <div id="legend" class="legend"></div>
-                        </div>
-                    </details>
-                    <details class="pop glass" data-lens id="heatPop">
-                        <summary data-i18n="heatmap"></summary>
-                        <div class="pop-body">
-                            <label><input type="checkbox" id="heatToggle"><span data-i18n="heatOn"></span></label>
-                            <select id="heatScope" data-i18n-label="heatmap"><option value="match"></option><option value="all"></option></select>
-                            <div id="heatLayers" class="heat-layers"></div>
-                            <div class="heat-scale"><span data-i18n="low"></span><i></i><span data-i18n="high"></span></div>
-                            <p id="heatStatus" class="muted" role="status"></p>
-                        </div>
-                    </details>
+        <div class="matchbar">
+            <h1 id="matchTitle"></h1>
+            <details class="pop" id="layersPop">
+                <summary class="btn" data-i18n="layers"></summary>
+                <div class="pop-body">
+                    <label><input type="checkbox" data-layer="squad"><span data-i18n="squadRoutes"></span></label>
+                    <label><input type="checkbox" data-layer="zones"><span data-i18n="zones"></span></label>
+                    <label><input type="checkbox" data-layer="plane"><span data-i18n="planePath"></span></label>
+                    <label><input type="checkbox" data-layer="others"><span data-i18n="others"></span></label>
+                    <label><input type="checkbox" data-layer="follow"><span data-i18n="follow"></span></label>
+                    <label><input type="checkbox" data-layer="hd"><span><span data-i18n="hdMap"></span> <small data-i18n="hdHint"></small></span></label>
+                    <div id="legend" class="legend"></div>
                 </div>
-                <div id="feed" class="feed" aria-hidden="true"></div>
-                <div class="zoom glass" data-lens>
-                    <button type="button" id="zoomIn" data-i18n-label="zoomIn"><svg class="icon"><use href="#i-plus"/></svg></button>
-                    <button type="button" id="zoomOut" data-i18n-label="zoomOut"><svg class="icon"><use href="#i-minus"/></svg></button>
-                    <button type="button" id="zoomFit" data-i18n-label="fitMap"><svg class="icon"><use href="#i-fit"/></svg></button>
+            </details>
+            <details class="pop" id="heatPop">
+                <summary class="btn" data-i18n="heatmap"></summary>
+                <div class="pop-body">
+                    <label><input type="checkbox" id="heatToggle"><span data-i18n="heatOn"></span></label>
+                    <select id="heatScope" data-i18n-label="heatmap"><option value="match"></option><option value="all"></option></select>
+                    <div id="heatLayers" class="heat-layers"></div>
+                    <div class="heat-scale"><span data-i18n="low"></span><i></i><span data-i18n="high"></span></div>
+                    <p id="heatStatus" class="muted" role="status"></p>
                 </div>
-                <p id="mapNotice" class="notice" role="status" hidden></p>
-                <div id="tooltip" class="tooltip" hidden></div>
-                <div id="loader" class="loader" role="status" hidden><i></i><span id="loaderText"></span></div>
-            </div>
-            <div class="tape glass" data-lens>
-                <button type="button" id="playBtn" class="play"><svg class="icon"><use href="#i-play"/></svg></button>
-                <output id="clock">0:00</output>
-                <div id="tapeTrack" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" data-i18n-label="timeline"><canvas id="tapeCanvas"></canvas></div>
-                <div class="tape-side">
-                    <select id="speed" data-i18n-label="speed"><option value="5">5×</option><option value="10">10×</option><option value="20" selected>20×</option><option value="40">40×</option><option value="80">80×</option></select>
-                    <button type="button" id="wholeBtn" class="btn" aria-pressed="true" data-i18n="wholeMatch"></button>
-                </div>
-            </div>
-        </section>
+            </details>
+        </div>
 
-        <aside class="panel side glass">
-            <div class="panel-head"><h2 data-i18n="squad"></h2></div>
+        <div id="viewport">
+            <canvas id="mapCanvas"></canvas>
+            <div id="feed" class="feed" aria-hidden="true"></div>
+            <div class="zoom">
+                <button type="button" id="zoomIn" data-i18n-label="zoomIn"><svg class="icon"><use href="#i-plus"/></svg></button>
+                <button type="button" id="zoomOut" data-i18n-label="zoomOut"><svg class="icon"><use href="#i-minus"/></svg></button>
+                <button type="button" id="zoomFit" data-i18n-label="fitMap"><svg class="icon"><use href="#i-fit"/></svg></button>
+            </div>
+            <p id="mapNotice" class="notice" role="status" hidden></p>
+            <div id="tooltip" class="tooltip" hidden></div>
+            <div id="loader" class="loader" role="status" hidden><i></i><span id="loaderText"></span></div>
+        </div>
+
+        <aside class="side">
             <div id="squad" class="squad"></div>
             <div class="seg tabs" role="group">
                 <button type="button" data-side="log" aria-pressed="true" data-i18n="log"></button>
@@ -121,8 +115,18 @@
             <div id="lobby" class="scroll details" hidden></div>
         </aside>
 
-        <section id="stats" class="scroll stats glass"></section>
-        <aside id="review" class="panel review glass"></aside>
+        <div class="tape">
+            <button type="button" id="playBtn" class="play"><svg class="icon"><use href="#i-play"/></svg></button>
+            <output id="clock">0:00</output>
+            <div id="tapeTrack" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" data-i18n-label="timeline"><canvas id="tapeCanvas"></canvas></div>
+            <div class="tape-side">
+                <select id="speed" data-i18n-label="speed"><option value="5">5×</option><option value="10">10×</option><option value="20" selected>20×</option><option value="40">40×</option><option value="80">80×</option></select>
+                <button type="button" id="wholeBtn" class="btn" aria-pressed="true" data-i18n="wholeMatch"></button>
+            </div>
+        </div>
+
+        <section id="stats" class="scroll stats"></section>
+        <aside id="review" class="review"></aside>
     </main>
 
     <script src="i18n.js"></script>
@@ -137,6 +141,5 @@
     <script src="review.js"></script>
     <script src="review-view.js"></script>
     <script src="app.js"></script>
-    <script src="glass.js"></script>
 </body>
 </html>

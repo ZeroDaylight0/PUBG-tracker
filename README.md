@@ -45,7 +45,7 @@ page, and it is sent from your browser to `api.pubg.com` only.
   for one match or for **all stored matches on the same map**.
 - **Local match database** (SQLite): history keeps growing past the ~20 matches / 14 days the
   PUBG API returns, with filters by player, map and mode.
-- Glass interface over a full-window map, in English and Russian; works on phones (pinch to zoom).
+- Interface in English and Russian; works on phones (pinch to zoom).
 - Search by nickname and platform, latest 1–20 matches. The PUBG API key stays outside source control.
 
 ## Live demo
@@ -235,7 +235,6 @@ PUBG-tracker/
 ├── index.html, app.js     # Map, replay and statistics
 ├── start.html, start.js   # Search screen
 ├── app.css, fonts/        # Styles and fonts (no build step, no CDN)
-├── glass.js               # Lens effect on the edges of the glass panels
 ├── i18n.js                # Interface texts in English and Russian
 ├── replay.js              # Positions, zones and kill feed at any second
 ├── stats.js               # Statistics over several matches, comparison with earlier ones

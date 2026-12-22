@@ -94,6 +94,10 @@
             $('apiKey').value = PubgData.apiKey.get();
             $('rememberKey').checked = PubgData.apiKey.remembered();
         }
+        // A search from the header of the tracker
+        let wanted = '';
+        try { wanted = sessionStorage.getItem('pubgTrackerFind') || ''; sessionStorage.removeItem('pubgTrackerFind'); } catch (e) { /* storage is disabled */ }
+        if (wanted) { $('nickname').value = wanted; $('startForm').requestSubmit(); }
         startZone(mode === 'server' ? 'fetch_image?map_id=Baltic_Main&q=low' : new PubgData.BrowserSource({ matches: [] }).mapUrl('Baltic_Main', 'low'));
     });
     const recent = read(RECENT_KEY, []);
@@ -111,8 +115,8 @@
             const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
             if (!w || !h) return;
             canvas.width = w * dpr; canvas.height = h * dpr;
-            const wide = w > 900, s = Math.max(w * (wide ? 1.38 : 1.12), h * 1.12);
-            const cx = wide ? w * 0.64 : w / 2, cy = h / 2, ox = cx - white.x * s, oy = cy - white.y * s;
+            const s = Math.max(w * 1.3, h * 1.3);
+            const cx = w / 2, cy = h / 2, ox = cx - white.x * s, oy = cy - white.y * s;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             if (map.naturalWidth) ctx.drawImage(map, ox, oy, s, s);
             const r = white.r * s;

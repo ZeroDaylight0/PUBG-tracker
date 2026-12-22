@@ -823,7 +823,7 @@ STATIC_FILES = {
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     **{f"/{name}.js": (f"{name}.js", "application/javascript; charset=utf-8")
-       for name in ("telemetry", "pubg-data", "heatmap", "replay", "stats", "i18n", "app", "start", "glass",
+       for name in ("telemetry", "pubg-data", "heatmap", "replay", "stats", "i18n", "app", "start",
                     "review", "review-view", "stats-view", "seasons", "ui")},
     **{f"/fonts/{name}.woff2": (f"fonts/{name}.woff2", "font/woff2")
        for name in ("sofia-sans-latin", "sofia-sans-cyrillic",

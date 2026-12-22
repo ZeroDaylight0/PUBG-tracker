@@ -58,7 +58,7 @@
                 : `<table class="board places"><thead><tr><th scope="col"></th><th scope="col">${esc(t('deaths'))}</th><th scope="col">${esc(t('share'))}</th><th scope="col">${esc(t('avgTime'))}</th></tr></thead><tbody>${
                     R.deaths.slice(0, SHOWN).map((d, i) => `<tr><td><button type="button" class="spot dead" data-spot="${i}" aria-label="${esc(t('showPlace', { n: LETTERS[i] }))}">${LETTERS[i]}</button></td><td>${d.count}</td><td>${fmtPct(d.share)}</td><td>${fmtClock(Math.round(d.survived))}</td></tr>`).join('')}</tbody></table>`;
             const empty = this.layer === 'landings' ? !R.landings.length : !R.deaths.length;
-            el.innerHTML = `<div class="panel-head"><h2>${esc(t('review'))}</h2><select id="reviewMap" aria-label="${esc(t('map'))}">${maps.map(([id, name]) => `<option value="${esc(id)}" ${id === T.meta.map ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></div>
+            el.innerHTML = `<div class="panel-head"><label for="reviewMap">${esc(t('map'))}</label><select id="reviewMap">${maps.map(([id, name]) => `<option value="${esc(id)}" ${id === T.meta.map ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></div>
                 <div class="scroll details">
                     ${seg('who', [['squad', t('wholeSquad')], ['me', this.player.name]], this.who)}
                     <p class="muted">${esc(t('reviewOf', { n: R.matches }))}${num(res.missing_telemetry) ? `, ${esc(t('heatMissing', { n: num(res.missing_telemetry) }))}` : ''}</p>

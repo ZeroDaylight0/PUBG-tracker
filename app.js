@@ -2,15 +2,13 @@
 (function () {
     'use strict';
 
-    const { t, $, esc, num, clamp, fmtInt, fmtDec, fmtClock, fmtMode, fmtDate, press } = PubgUi;
+    const { t, $, esc, num, clamp, fmtInt, fmtDec, fmtClock, fmtMode, fmtDate, fmtDay, fmtTime, press } = PubgUi;
     // Squad marker colours follow the numbers 1-4 in the game
     const SQUAD_COLORS = ['#e0b012', '#e5622a', '#3d93f0', '#4fae4a'];
     const WORLD = 2048; // the map is drawn as a WORLD x WORLD square before zooming
     const MIN_SCALE = 0.1, MAX_SCALE = 40;
     const STORED_PAGE_SIZE = 20;
     const TRAIL_SECONDS = 120;
-    // Snow and sand: the glass over these maps is darker, so white text stays readable
-    const BRIGHT_MAPS = new Set(['DihorOtok_Main', 'Desert_Main']);
     const PREFS_KEY = 'pubgTrackerLayers';
 
     // --- Map symbols: shape and colour both tell the event type ---
@@ -150,7 +148,7 @@
 
         setupControls() {
             $('langBtn').onclick = () => this.changeLanguage();
-            document.querySelector('.bar .seg').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b) this.showView(b.dataset.view); };
+            document.querySelector('.nav').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b) this.showView(b.dataset.view); };
             document.querySelector('.tabs').onclick = (e) => { const b = e.target.closest('[data-side]'); if (b) this.showSide(b.dataset.side); };
             document.querySelectorAll('[data-layer]').forEach((el) => {
                 el.onchange = () => {
@@ -172,6 +170,14 @@
             // Only one card fits next to the kill feed
             const pops = [...document.querySelectorAll('.pop')];
             pops.forEach((p) => p.addEventListener('toggle', () => { if (p.open) pops.forEach((o) => { if (o !== p) o.open = false; }); }));
+            document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.pop')) pops.forEach((p) => { p.open = false; }); });
+            $('who').onchange = (e) => { this.selectPlayer(e.target.value); this.renderOpenView(); };
+            $('find').onsubmit = (e) => {
+                e.preventDefault();
+                const nick = $('findNick').value.trim();
+                try { if (nick) sessionStorage.setItem('pubgTrackerFind', nick); } catch (err) { /* storage is disabled */ }
+                location.href = 'start.html';
+            };
             $('zoomIn').onclick = () => this.zoomAt(1.5);
             $('zoomOut').onclick = () => this.zoomAt(1 / 1.5);
             $('zoomFit').onclick = () => { this.fitMap(); this.render(); };
@@ -207,9 +213,11 @@
 
         showView(view) {
             $('main').dataset.view = view;
-            press(document.querySelectorAll('.bar [data-view]'), (b) => b.dataset.view === view);
+            press(document.querySelectorAll('.nav [data-view]'), (b) => b.dataset.view === view);
             if (view !== 'map') { this.play(false); this.setTime(null); }
+            this.resize(); // the map has another size in every view
             if (view === 'review') this.fitMap();
+            else if (view === 'map' && this.data) this.focusRoute();
             this.renderOpenView();
             this.render();
         }
@@ -222,27 +230,29 @@
         }
 
         // --- Match lists ---
-        // Two lines per match. hide.map / hide.player: already said by a filter
-        matchHtml(m, key, ids, hide = {}) {
+        // Matches grouped by day. rows: [{ m, key, ids }], player: name the player in every row
+        listHtml(rows, player) {
+            let last = '';
+            return `<div class="match-head" aria-hidden="true"><span>${esc(t('rank'))}</span><span></span><span>${esc(t('killsShort'))}</span><span>${esc(t('damage'))}</span></div>${rows.map(({ m, key, ids }) => {
+                const day = fmtDay(m), title = day === last ? '' : `<h3 class="day">${esc(day)}</h3>`;
+                last = day;
+                return title + this.matchHtml(m, key, ids, player);
+            }).join('')}`;
+        }
+
+        matchHtml(m, key, ids, player) {
             const rank = num(m.rank);
-            const title = [hide.map ? fmtMode(m.mode) : m.map, hide.player ? '' : m.player].filter(Boolean);
-            const sub = [hide.map ? '' : fmtMode(m.mode), fmtDate(m)].filter(Boolean).join(', ');
-            const more = [[t('knocks'), num(m.knocks)], [t('survived'), fmtClock(num(m.survived))]].map(([k, v]) => `${k} ${v}`).join(', ');
-            return `<button type="button" class="match" data-key="${esc(key)}" title="${esc(more)}" ${Object.entries(ids).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>
+            const sub = [player ? m.player : '', fmtMode(m.mode), fmtTime(m)].filter(Boolean).join(', ');
+            return `<button type="button" class="match" data-key="${esc(key)}" ${Object.entries(ids).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>
                 <span class="place ${rank === 1 ? 'win' : rank <= 10 ? 'top' : ''}">${esc(t('place', { n: rank }))}</span>
-                <b>${esc(title[0])}${title[1] ? ` <small>${esc(title[1])}</small>` : ''}</b>
-                <span class="n">${num(m.kills)}</span><span class="n">${fmtInt(m.damage)}</span>
+                <b>${esc(m.map)}</b><span class="n">${num(m.kills)}</span><span class="n">${fmtInt(m.damage)}</span>
                 <small class="when">${esc(sub)}</small>
             </button>`;
         }
 
-        listHead() {
-            return `<div class="match-head" aria-hidden="true"><span>${esc(t('rank'))}</span><span></span><span>${esc(t('killsShort'))}</span><span>${esc(t('damage'))}</span></div>`;
-        }
-
         renderRecent() {
             const el = $('matchList');
-            el.innerHTML = this.recent.length ? this.listHead() + this.recent.map((m) => this.matchHtml(m, `r-${num(m.id)}`, { id: num(m.id) })).join('') : `<p class="empty">${esc(t('noRecent'))}</p>`;
+            el.innerHTML = this.recent.length ? this.listHtml(this.recent.map((m) => ({ m, key: `r-${num(m.id)}`, ids: { id: num(m.id) } }))) : `<p class="empty">${esc(t('noRecent'))}</p>`;
             el.onclick = (e) => { const b = e.target.closest('[data-key]'); if (b) this.openMatch(num(b.dataset.id), b.dataset.key); };
             this.markSelected();
         }
@@ -305,6 +315,7 @@
             try { this.filters = await this.source.historyFilters(); } catch (e) { return 0; }
             const count = num(this.filters.counts && this.filters.counts.matches);
             $('historyTabs').hidden = false;
+            $('listTitle').hidden = true;
             $('storedCount').textContent = count;
             this.renderFilters();
             ['fltPlayer', 'fltMap', 'fltMode'].forEach((id) => { $(id).onchange = () => this.loadStoredPage(1); });
@@ -330,9 +341,10 @@
                 el.innerHTML = [['', t(all)], ...items].map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
                 el.value = value;
             };
-            fill('fltPlayer', 'allPlayers', f.players.map((p) => [p.account_id, `${p.name} (${num(p.matches)})`]));
-            fill('fltMap', 'allMaps', f.maps.map((m) => [m.id, m.name]));
-            fill('fltMode', 'allModes', f.modes.map((m) => [m, fmtMode(m)]));
+            $('fltPlayer').hidden = f.players.length < 2;
+            fill('fltPlayer', 'player', f.players.map((p) => [p.account_id, `${p.name} (${num(p.matches)})`]));
+            fill('fltMap', 'map', f.maps.map((m) => [m.id, m.name]));
+            fill('fltMode', 'mode', f.modes.map((m) => [m, fmtMode(m)]));
         }
 
         showTab(tab) {
@@ -352,10 +364,12 @@
             if (token !== this.storedToken) return; // a newer filter or page was requested meanwhile
             this.stored.page = res.page;
             const keyOf = (m) => `s-${m.match_id}-${m.account_id}`;
-            const hide = { map: !!params.map, player: !!params.player || this.filters.players.length < 2 };
-            $('storedList').innerHTML = res.items.length ? this.listHead() + res.items.map((m) => this.matchHtml(
-                { map: m.map_name, player: m.name, date: m.date, created_at: m.created_at, mode: m.game_mode, kills: m.kills, knocks: m.knocks, damage: m.damage, survived: m.survived, rank: m.rank },
-                keyOf(m), { mid: m.match_id, acc: m.account_id }, hide)).join('') : `<p class="empty">${esc(t('noStored'))}</p>`;
+            const several = !params.player && this.filters.players.length > 1;
+            $('storedList').innerHTML = res.items.length ? this.listHtml(res.items.map((m) => ({
+                m: { map: m.map_name, player: m.name, date: m.date, created_at: m.created_at, mode: m.game_mode, kills: m.kills, damage: m.damage, rank: m.rank },
+                key: keyOf(m), ids: { mid: m.match_id, acc: m.account_id },
+            })), several) : `<p class="empty">${esc(t('noStored'))}</p>`;
+            $('pager').hidden = res.pages < 2;
             $('pageInfo').textContent = t('pageInfo', { page: num(res.page), pages: num(res.pages) });
             $('pagePrev').disabled = res.page <= 1;
             $('pageNext').disabled = res.page >= res.pages;
@@ -395,7 +409,6 @@
                 this.replay = replay.duration > 0 ? replay : null;
                 this.squadTracks = new Map(team.map((n) => [n, replay.tracks.find((tr) => tr.name === n)]));
                 this.meta = meta;
-                document.body.classList.toggle('bright-map', BRIGHT_MAPS.has(meta.map));
                 this.events = events;
                 this.time = null;
                 this.heat.image = null;
@@ -417,9 +430,10 @@
 
         renderTitle() {
             const m = this.meta;
-            const small = document.createElement('small');
-            small.textContent = `${t('place', { n: num(m.rank) })}, ${fmtMode(m.mode)}, ${fmtDate(m)}`;
-            $('matchTitle').replaceChildren(`${m.map_name || ''} `, small);
+            const place = num(m.rank), teams = (m.lobby || []).length;
+            const el = (tag, text, cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
+            $('matchTitle').replaceChildren(`${m.map_name || ''}, `, el('span', teams > 1 ? t('placeOf', { n: place, of: teams }) : t('place', { n: place }), place === 1 ? 'won' : ''),
+                el('small', `${fmtMode(m.mode)}, ${fmtDate(m)}`));
             document.title = `${m.map_name} ${t('place', { n: num(m.rank) })} | PUBG Tracker`;
         }
 
@@ -438,7 +452,7 @@
             const wanted = this.layers.hd ? 'high' : 'low';
             if (this.mapKey === `${mapId}-${wanted}`) return;
             // Nothing is remembered for a failed download, so the next match tries again
-            const show = (img, key) => { this.mapImg = img; this.surround = null; this.mapKey = img ? key : ''; this.render(); };
+            const show = (img, key) => { this.mapImg = img; this.mapKey = img ? key : ''; this.render(); };
             if (!this.mapKey || !this.mapKey.startsWith(`${mapId}-`) || wanted === 'low') {
                 const low = await this.loadImage(this.source.mapUrl(mapId, 'low'));
                 if (token !== this.loadToken) return;
@@ -467,6 +481,7 @@
         selectPlayer(nick) {
             if (!this.data.players[nick]) nick = this.meta.team_stats[0].name;
             this.nick = nick;
+            $('who').replaceChildren(...this.meta.team_stats.map((s) => new Option(s.name, s.name, false, s.name === nick)));
             this.renderSquad();
             this.renderPlayer();
             if (this.time === null && $('main').dataset.view !== 'review') this.focusRoute();
@@ -537,10 +552,12 @@
 
         markFuture() {
             const timeline = this.player().timeline;
-            document.querySelectorAll('#log .ev').forEach((el) => {
-                const at = timeline[+el.dataset.ev].t;
-                el.classList.toggle('future', this.time !== null && at !== null && at > this.time);
-            });
+            const next = this.time === null ? -1 : timeline.findIndex((e) => e.t !== null && e.t > this.time);
+            let line = null;
+            document.querySelectorAll('#log .ev').forEach((el) => { if (el.classList.toggle('next', +el.dataset.ev === next)) line = el; });
+            // Keep the line in view while the match plays, but do not fight someone who scrolls the list
+            if (line && next !== this.nextEvent && this.playing && !$('log').matches(':hover')) $('log').scrollTop = line.offsetTop - $('log').offsetTop - $('log').clientHeight / 2;
+            this.nextEvent = next;
         }
 
         // --- Replay clock ---
@@ -585,19 +602,9 @@
         px(v) { return v / this.mapUnits * WORLD; }
         screen(p) { return { x: this.px(p.x) * this.scale + this.offsetX, y: this.px(p.y) * this.scale + this.offsetY }; }
 
-        // Part of the map that no panel covers. The map itself fills the window.
         view() {
-            const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
-            const box = (sel) => document.querySelector(sel).getBoundingClientRect();
-            const tape = box('.tape');
-            if (tape.width) { // hidden while the statistics are open: keep the last answer
-                const phone = matchMedia('(max-width: 900px)').matches;
-                const x0 = phone ? 0 : box('.matches').right, x1 = phone ? W : box('.side').left;
-                const y0 = box('.bar').bottom + scrollY, y1 = tape.top + scrollY;
-                this.free = { x: x0, y: y0, w: Math.max(80, x1 - x0), h: Math.max(80, y1 - y0) };
-            }
-            const f = this.free || { x: 0, y: 0, w: W, h: H };
-            return { ...f, cx: f.x + f.w / 2, cy: f.y + f.h / 2 };
+            const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+            return { w, h, cx: w / 2, cy: h / 2 };
         }
 
         resize() {
@@ -628,6 +635,7 @@
 
         fitMap() {
             const { w, h, cx, cy } = this.view();
+            if (!w || !h) return;
             this.scale = Math.max(MIN_SCALE, Math.min(w, h) / WORLD);
             this.offsetX = cx - WORLD * this.scale / 2;
             this.offsetY = cy - WORLD * this.scale / 2;
@@ -763,7 +771,6 @@
                 const me = this.squadTracks.get(this.nick), at = me && PubgReplay.playerAt(me, now);
                 if (at) this.center(at);
             }
-            this.drawSurround(ctx, w, h);
             const size = WORLD * this.scale;
             ctx.fillStyle = '#1c211a';
             ctx.fillRect(this.offsetX, this.offsetY, size, size);
@@ -792,21 +799,6 @@
             if (replaying) this.drawSquad(ctx, team, now);
             this.renderFeed(now);
             this.drawTape(zone);
-        }
-
-        // Around the map: the map itself, enlarged and out of focus
-        drawSurround(ctx, w, h) {
-            if (!this.mapImg) return;
-            if (!this.surround) {
-                const c = this.surround = document.createElement('canvas');
-                c.width = c.height = 24;
-                const g = c.getContext('2d');
-                g.imageSmoothingQuality = 'high';
-                g.drawImage(this.mapImg, 0, 0, 24, 24);
-                g.fillStyle = 'rgba(8, 12, 14, 0.12)'; g.fillRect(0, 0, 24, 24);
-            }
-            const s = Math.max(w, h) * 1.15;
-            ctx.drawImage(this.surround, (w - s) / 2, (h - s) / 2, s, s);
         }
 
         drawCircle(ctx, c, color, width) {
@@ -941,8 +933,8 @@
             if (!R) return;
             const x = (s) => s / R.duration * w;
             const top = 18, bottom = h - 2;
-            const font = (weight) => `${weight} 13px 'Sofia Sans Condensed', sans-serif`;
-            ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(0, top, w, bottom - top);
+            const font = (weight) => `${weight} 14px 'Sofia Sans Condensed', sans-serif`;
+            ctx.fillStyle = '#171b1f'; ctx.fillRect(0, top, w, bottom - top);
 
             const most = Math.max(1, ...R.zones.map((z) => z.alive));
             const area = () => {
@@ -951,9 +943,9 @@
                 for (const z of R.zones) { last = z.alive / most * (bottom - top - 4); ctx.lineTo(x(z.t), bottom - last); }
                 ctx.lineTo(w, bottom - last); ctx.lineTo(w, bottom); ctx.closePath();
             };
-            area(); ctx.fillStyle = 'rgba(255,255,255,0.24)'; ctx.fill();
+            area(); ctx.fillStyle = '#4a5560'; ctx.fill();
             if (this.time !== null) {
-                ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x(this.time), h); ctx.clip(); area(); ctx.fillStyle = 'rgba(255,196,61,0.6)'; ctx.fill(); ctx.restore();
+                ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x(this.time), h); ctx.clip(); area(); ctx.fillStyle = '#a98327'; ctx.fill(); ctx.restore();
             }
 
             ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
@@ -962,7 +954,7 @@
                 const px = x(p.t), room = x(i + 1 < phases.length ? phases[i + 1].t : R.duration) - px;
                 ctx.fillStyle = 'rgba(76,157,240,0.8)'; ctx.fillRect(px, 2, 1.5, bottom - 2);
                 const label = t('phase', { n: i + 1 });
-                ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = font(400);
+                ctx.fillStyle = '#b7bfc7'; ctx.font = font(400);
                 ctx.fillText(ctx.measureText(label).width + 8 < room ? label : String(i + 1), px + 5, 8);
             });
             for (const e of this.player().timeline) {
