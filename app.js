@@ -2,24 +2,20 @@
 (function () {
     'use strict';
 
-    const { t, $, esc, num, clamp, fmtInt, fmtDec, fmtClock, fmtMode, fmtDate, press } = PubgUi;
-    // Squad marker colours follow the numbers 1-4 in the game
-    const SQUAD_COLORS = ['#e0b012', '#e5622a', '#3d93f0', '#4fae4a'];
+    const { COLORS: SQUAD_COLORS, FONT, t, $, esc, num, clamp, fmtInt, fmtDec, fmtClock, fmtMode, fmtDate, fmtDay, press } = PubgUi;
     const WORLD = 2048; // the map is drawn as a WORLD x WORLD square before zooming
     const MIN_SCALE = 0.1, MAX_SCALE = 40;
     const STORED_PAGE_SIZE = 20;
     const TRAIL_SECONDS = 120;
-    // Snow and sand: the glass over these maps is darker, so white text stays readable
-    const BRIGHT_MAPS = new Set(['DihorOtok_Main', 'Desert_Main']);
     const PREFS_KEY = 'pubgTrackerLayers';
 
     // --- Map symbols: shape and colour both tell the event type ---
     const SYMBOLS = {
-        landing(ctx) { disc(ctx, '#86c25f'); ctx.beginPath(); ctx.moveTo(0, 4.5); ctx.lineTo(-4.5, -3); ctx.lineTo(4.5, -3); ctx.closePath(); ctx.fillStyle = '#14170f'; ctx.fill(); },
-        KILL(ctx) { disc(ctx, '#d8412b'); cross(ctx, '#fff', 3.6); },
-        KNOCK(ctx) { disc(ctx, '#14170f', '#f2b01e'); cross(ctx, '#f2b01e', 3.2); },
-        KNOCKED(ctx) { disc(ctx, '#a86ad8'); stroke(ctx, '#fff', [[-4, -2], [0, 3], [4, -2]]); },
-        REVIVE(ctx) { disc(ctx, '#2f8f4e'); stroke(ctx, '#fff', [[-4, 0], [4, 0]]); stroke(ctx, '#fff', [[0, -4], [0, 4]]); },
+        landing(ctx) { disc(ctx, '#5fd47a'); ctx.beginPath(); ctx.moveTo(0, 4.5); ctx.lineTo(-4.5, -3); ctx.lineTo(4.5, -3); ctx.closePath(); ctx.fillStyle = '#14170f'; ctx.fill(); },
+        KILL(ctx) { disc(ctx, '#f0483d'); cross(ctx, '#fff', 3.6); },
+        KNOCK(ctx) { disc(ctx, '#14170f', '#ff9d3c'); cross(ctx, '#ff9d3c', 3.2); },
+        KNOCKED(ctx) { disc(ctx, '#9a7bff'); stroke(ctx, '#fff', [[-4, -2], [0, 3], [4, -2]]); },
+        REVIVE(ctx) { disc(ctx, '#1f9d55'); stroke(ctx, '#fff', [[-4, 0], [4, 0]]); stroke(ctx, '#fff', [[0, -4], [0, 4]]); },
         DEATH(ctx) {
             disc(ctx, '#ece7d6'); ctx.fillStyle = '#14170f';
             ctx.beginPath(); ctx.arc(0, -1, 4.8, 0, Math.PI * 2); ctx.rect(-2.6, 2, 5.2, 4); ctx.fill();
@@ -70,6 +66,7 @@
             this.recent = [];
             this.heat = { on: false, scope: 'match', layers: new Set(PubgHeatmap.LAYERS.filter((l) => l.on).map((l) => l.id)), image: null, token: 0, cache: new Map() };
             this.stats = new PubgStatsView(this);
+            this.compare = new PubgCompareView(this);
             this.review = new PubgReviewView(this);
             this.init();
         }
@@ -138,6 +135,7 @@
         renderOpenView() {
             const view = $('main').dataset.view;
             if (view === 'stats') this.stats.render();
+            if (view === 'compare') this.compare.render();
             if (view === 'review') this.review.render();
         }
 
@@ -150,7 +148,10 @@
 
         setupControls() {
             $('langBtn').onclick = () => this.changeLanguage();
-            document.querySelector('.bar .seg').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b) this.showView(b.dataset.view); };
+            document.querySelector('.nav').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b) this.showView(b.dataset.view); };
+            const openSide = (on) => { document.querySelector('.side').hidden = !on; $('sideBtn').setAttribute('aria-expanded', String(on)); };
+            $('sideBtn').onclick = () => openSide(document.querySelector('.side').hidden);
+            $('sideClose').onclick = () => { openSide(false); $('sideBtn').focus(); };
             document.querySelector('.tabs').onclick = (e) => { const b = e.target.closest('[data-side]'); if (b) this.showSide(b.dataset.side); };
             document.querySelectorAll('[data-layer]').forEach((el) => {
                 el.onchange = () => {
@@ -169,9 +170,17 @@
                 if (e.target.checked) this.heat.layers.add(id); else this.heat.layers.delete(id);
                 this.updateHeatmap();
             };
-            // Only one card fits next to the kill feed
+            // One open menu at a time
             const pops = [...document.querySelectorAll('.pop')];
             pops.forEach((p) => p.addEventListener('toggle', () => { if (p.open) pops.forEach((o) => { if (o !== p) o.open = false; }); }));
+            document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.pop')) pops.forEach((p) => { p.open = false; }); });
+            $('find').onsubmit = (e) => {
+                e.preventDefault();
+                const nick = $('findNick').value.trim();
+                try { if (nick) sessionStorage.setItem('pubgTrackerFind', nick); } catch (err) { /* storage is disabled */ }
+                location.href = 'start.html';
+            };
+            $('saveBtn').onclick = () => this.savePicture();
             $('zoomIn').onclick = () => this.zoomAt(1.5);
             $('zoomOut').onclick = () => this.zoomAt(1 / 1.5);
             $('zoomFit').onclick = () => { this.fitMap(); this.render(); };
@@ -184,6 +193,7 @@
                 const ev = this.player().timeline[+b.dataset.ev];
                 if (ev.t != null && this.replay) this.setTime(ev.t);
                 this.focusOn(ev.loc);
+                scrollTo(0, 0);
             };
 
             const track = $('tapeTrack');
@@ -206,10 +216,13 @@
         }
 
         showView(view) {
+            scrollTo(0, 0);
             $('main').dataset.view = view;
-            press(document.querySelectorAll('.bar [data-view]'), (b) => b.dataset.view === view);
+            press(document.querySelectorAll('.nav [data-view]'), (b) => b.dataset.view === view);
             if (view !== 'map') { this.play(false); this.setTime(null); }
+            this.resize(); // the map has another size in every view
             if (view === 'review') this.fitMap();
+            else if (view === 'map' && this.data) this.focusRoute();
             this.renderOpenView();
             this.render();
         }
@@ -222,27 +235,21 @@
         }
 
         // --- Match lists ---
-        // Two lines per match. hide.map / hide.player: already said by a filter
-        matchHtml(m, key, ids, hide = {}) {
-            const rank = num(m.rank);
-            const title = [hide.map ? fmtMode(m.mode) : m.map, hide.player ? '' : m.player].filter(Boolean);
-            const sub = [hide.map ? '' : fmtMode(m.mode), fmtDate(m)].filter(Boolean).join(', ');
-            const more = [[t('knocks'), num(m.knocks)], [t('survived'), fmtClock(num(m.survived))]].map(([k, v]) => `${k} ${v}`).join(', ');
-            return `<button type="button" class="match" data-key="${esc(key)}" title="${esc(more)}" ${Object.entries(ids).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>
-                <span class="place ${rank === 1 ? 'win' : rank <= 10 ? 'top' : ''}">${esc(t('place', { n: rank }))}</span>
-                <b>${esc(title[0])}${title[1] ? ` <small>${esc(title[1])}</small>` : ''}</b>
-                <span class="n">${num(m.kills)}</span><span class="n">${fmtInt(m.damage)}</span>
-                <small class="when">${esc(sub)}</small>
+        // player: name the player in every row
+        matchHtml(m, key, ids, player) {
+            const src = this.source.mapUrl(m.map_id, 'low');
+            const place = num(m.rank);
+            return `<button type="button" class="match" title="${esc(`${fmtMode(m.mode)}, ${fmtDate(m)}`)}" data-key="${esc(key)}" ${Object.entries(ids).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>
+                <span class="shot">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''}</span>
+                <span><b>${esc(m.map)}</b><small>${esc(player ? `${fmtDay(m)}, ${m.player}` : fmtDay(m))}</small></span>
+                <span><b>${num(m.kills)} / ${fmtInt(m.damage)}</b><small>${esc(t('killsDamage'))}</small></span>
+                <strong class="${place === 1 ? 'won' : ''}">${esc(t('place', { n: place }))}</strong>
             </button>`;
-        }
-
-        listHead() {
-            return `<div class="match-head" aria-hidden="true"><span>${esc(t('rank'))}</span><span></span><span>${esc(t('killsShort'))}</span><span>${esc(t('damage'))}</span></div>`;
         }
 
         renderRecent() {
             const el = $('matchList');
-            el.innerHTML = this.recent.length ? this.listHead() + this.recent.map((m) => this.matchHtml(m, `r-${num(m.id)}`, { id: num(m.id) })).join('') : `<p class="empty">${esc(t('noRecent'))}</p>`;
+            el.innerHTML = this.recent.length ? this.recent.map((m) => this.matchHtml(m, `r-${num(m.id)}`, { id: num(m.id) })).join('') : `<p class="empty">${esc(t('noRecent'))}</p>`;
             el.onclick = (e) => { const b = e.target.closest('[data-key]'); if (b) this.openMatch(num(b.dataset.id), b.dataset.key); };
             this.markSelected();
         }
@@ -250,7 +257,7 @@
         // --- Automatic updates of chosen players (local server only) ---
         async setupAuto() {
             if (!this.source.autoUpdate) return;
-            $('autoBox').hidden = false;
+            $('autoBox').hidden = $('filterPop').hidden = false;
             $('autoList').onchange = async (e) => {
                 const id = e.target.dataset.auto;
                 if (!id) return;
@@ -284,8 +291,8 @@
             try { this.filters = await this.source.historyFilters(); } catch (e) { return; }
             $('storedCount').textContent = num(this.filters.counts && this.filters.counts.matches);
             this.renderFilters();
-            this.stats.reset(); this.review.reset(); this.heat.cache.clear();
-            if (!$('storedPanel').hidden) this.loadStoredPage(this.stored.page);
+            this.stats.reset(); this.review.reset(); this.compare.reset(); this.heat.cache.clear();
+            if (!$('storedList').hidden) this.loadStoredPage(this.stored.page);
         }
 
         renderAuto() {
@@ -299,12 +306,14 @@
             $('autoList').innerHTML = this.auto.players.map((p) => `<label><input type="checkbox" data-auto="${esc(p.account_id)}" ${p.auto_update ? 'checked' : ''}><span>${esc(p.name)}<small class="${p.update_error && p.auto_update ? 'bad' : ''}">${esc(status(p))}</small></span></label>`).join('');
         }
 
-        openMatch(ref, key) { if ($('main').dataset.view === 'stats') this.showView('map'); return this.loadMatch(ref, key); }
+        // On a phone the list is below the map: go up to the match that opens
+        openMatch(ref, key) { scrollTo(0, 0); if ($('main').dataset.view !== 'review') this.showView('map'); return this.loadMatch(ref, key); }
 
         async setupStored() {
             try { this.filters = await this.source.historyFilters(); } catch (e) { return 0; }
             const count = num(this.filters.counts && this.filters.counts.matches);
             $('historyTabs').hidden = false;
+            $('listTitle').hidden = true;
             $('storedCount').textContent = count;
             this.renderFilters();
             ['fltPlayer', 'fltMap', 'fltMode'].forEach((id) => { $(id).onchange = () => this.loadStoredPage(1); });
@@ -330,15 +339,18 @@
                 el.innerHTML = [['', t(all)], ...items].map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
                 el.value = value;
             };
-            fill('fltPlayer', 'allPlayers', f.players.map((p) => [p.account_id, `${p.name} (${num(p.matches)})`]));
-            fill('fltMap', 'allMaps', f.maps.map((m) => [m.id, m.name]));
-            fill('fltMode', 'allModes', f.modes.map((m) => [m, fmtMode(m)]));
+            $('fltPlayer').hidden = f.players.length < 2;
+            fill('fltPlayer', 'player', f.players.map((p) => [p.account_id, `${p.name} (${num(p.matches)})`]));
+            fill('fltMap', 'map', f.maps.map((m) => [m.id, m.name]));
+            fill('fltMode', 'mode', f.modes.map((m) => [m, fmtMode(m)]));
         }
 
         showTab(tab) {
             press(document.querySelectorAll('#historyTabs [data-tab]'), (b) => b.dataset.tab === tab);
             $('matchList').hidden = tab !== 'recent';
-            $('storedPanel').hidden = tab !== 'stored';
+            $('storedList').hidden = $('filters').hidden = tab !== 'stored';
+            $('filterPop').hidden = tab !== 'stored' && !this.source.autoUpdate;
+            $('pager').hidden = tab !== 'stored' || !(this.pages > 1);
         }
 
         async loadStoredPage(page, openFirst) {
@@ -352,10 +364,13 @@
             if (token !== this.storedToken) return; // a newer filter or page was requested meanwhile
             this.stored.page = res.page;
             const keyOf = (m) => `s-${m.match_id}-${m.account_id}`;
-            const hide = { map: !!params.map, player: !!params.player || this.filters.players.length < 2 };
-            $('storedList').innerHTML = res.items.length ? this.listHead() + res.items.map((m) => this.matchHtml(
-                { map: m.map_name, player: m.name, date: m.date, created_at: m.created_at, mode: m.game_mode, kills: m.kills, knocks: m.knocks, damage: m.damage, survived: m.survived, rank: m.rank },
-                keyOf(m), { mid: m.match_id, acc: m.account_id }, hide)).join('') : `<p class="empty">${esc(t('noStored'))}</p>`;
+            const several = !params.player && this.filters.players.length > 1;
+            $('storedList').innerHTML = res.items.length ? res.items.map((m) => this.matchHtml(
+                { map: m.map_name, map_id: m.map_id, player: m.name, date: m.date, created_at: m.created_at, mode: m.game_mode, kills: m.kills, damage: m.damage, rank: m.rank },
+                keyOf(m), { mid: m.match_id, acc: m.account_id }, several)).join('') : `<p class="empty">${esc(t('noStored'))}</p>`;
+            $('storedList').scrollTop = 0;
+            this.pages = num(res.pages);
+            $('pager').hidden = this.pages < 2 || $('storedList').hidden;
             $('pageInfo').textContent = t('pageInfo', { page: num(res.page), pages: num(res.pages) });
             $('pagePrev').disabled = res.page <= 1;
             $('pageNext').disabled = res.page >= res.pages;
@@ -364,7 +379,11 @@
         }
 
         markSelected() {
-            document.querySelectorAll('.match').forEach((el) => el.setAttribute('aria-current', String(el.dataset.key === this.selectedKey)));
+            document.querySelectorAll('.match').forEach((el) => {
+                const on = el.dataset.key === this.selectedKey, list = el.parentNode;
+                el.setAttribute('aria-current', String(on));
+                if (on && (el.offsetTop < list.scrollTop || el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight)) list.scrollTop = el.offsetTop - 8;
+            });
         }
 
         // --- One match ---
@@ -395,12 +414,11 @@
                 this.replay = replay.duration > 0 ? replay : null;
                 this.squadTracks = new Map(team.map((n) => [n, replay.tracks.find((tr) => tr.name === n)]));
                 this.meta = meta;
-                document.body.classList.toggle('bright-map', BRIGHT_MAPS.has(meta.map));
                 this.events = events;
                 this.time = null;
                 this.heat.image = null;
                 this.notice(telemetryError ? `${I18n.message(telemetryError.message)} ${t('noReplay')}` : (this.mapImg ? '' : t('mapMissing')));
-                $('playBtn').disabled = $('wholeBtn').disabled = !this.replay;
+                $('playBtn').disabled = !this.replay;
                 $('tapeTrack').setAttribute('aria-valuemax', this.replay ? this.replay.duration : 0);
                 this.renderTitle();
                 this.renderLobby();
@@ -417,9 +435,13 @@
 
         renderTitle() {
             const m = this.meta;
-            const small = document.createElement('small');
-            small.textContent = `${t('place', { n: num(m.rank) })}, ${fmtMode(m.mode)}, ${fmtDate(m)}`;
-            $('matchTitle').replaceChildren(`${m.map_name || ''} `, small);
+            const place = num(m.rank), teams = (m.lobby || []).length;
+            const span = Object.assign(document.createElement('span'), { textContent: teams > 1 ? t('placeOf', { n: place, of: teams }) : t('place', { n: place }), className: place === 1 ? 'won' : '' });
+            const src = this.source.mapUrl(m.map, 'low'), img = $('matchImage');
+            img.hidden = !src;
+            if (src) img.src = src;
+            $('matchTitle').replaceChildren(m.map_name || '', span);
+            $('matchSub').textContent = `${fmtMode(m.mode)}, ${fmtDate(m)}`;
             document.title = `${m.map_name} ${t('place', { n: num(m.rank) })} | PUBG Tracker`;
         }
 
@@ -429,6 +451,8 @@
                 const img = new Image();
                 img.onload = () => resolve(img);
                 img.onerror = () => resolve(null);
+                // Lets savePicture() read the canvas; a host that does not allow it still gives the image
+                if (/^https:/.test(src)) { img.crossOrigin = 'anonymous'; img.onerror = () => { const plain = new Image(); plain.onload = () => resolve(plain); plain.onerror = () => resolve(null); plain.src = src; }; }
                 img.src = src;
             });
         }
@@ -438,7 +462,7 @@
             const wanted = this.layers.hd ? 'high' : 'low';
             if (this.mapKey === `${mapId}-${wanted}`) return;
             // Nothing is remembered for a failed download, so the next match tries again
-            const show = (img, key) => { this.mapImg = img; this.surround = null; this.mapKey = img ? key : ''; this.render(); };
+            const show = (img, key) => { this.mapImg = img; this.mapKey = img ? key : ''; this.render(); };
             if (!this.mapKey || !this.mapKey.startsWith(`${mapId}-`) || wanted === 'low') {
                 const low = await this.loadImage(this.source.mapUrl(mapId, 'low'));
                 if (token !== this.loadToken) return;
@@ -459,10 +483,36 @@
         colorOf(name) { return SQUAD_COLORS[Math.max(0, this.meta.team_stats.findIndex((s) => s.name === name)) % SQUAD_COLORS.length]; }
 
         renderSquad() {
-            $('squad').innerHTML = `<table><thead><tr><th scope="col">${esc(t('player'))}</th><th scope="col" title="${esc(t('kills'))}">K</th><th scope="col" title="${esc(t('knocks'))}">DBNO</th><th scope="col">${esc(t('damage'))}</th></tr></thead><tbody>${
-                this.meta.team_stats.map((s, i) => `<tr class="${s.name === this.nick ? 'on' : ''}"><td><button type="button" data-i="${i}" aria-pressed="${s.name === this.nick}"><span class="mark" style="background:${SQUAD_COLORS[i % SQUAD_COLORS.length]}">${i + 1}</span><span>${esc(s.name)}</span></button></td><td>${num(s.kills)}</td><td>${num(s.knocks)}</td><td>${fmtInt(s.damage)}</td></tr>`).join('')
+            $('squad').innerHTML = `<table><thead><tr><th scope="col">${esc(t('squad'))}</th><th scope="col">${esc(t('kills'))}</th><th scope="col">${esc(t('damage'))}</th></tr></thead><tbody>${
+                this.meta.team_stats.map((s, i) => `<tr class="${s.name === this.nick ? 'on' : ''}" style="--c:${SQUAD_COLORS[i % SQUAD_COLORS.length]}"><td><button type="button" data-i="${i}" aria-pressed="${s.name === this.nick}"><span class="mark">${i + 1}</span><span>${esc(s.name)}<small></small></span></button></td><td>${num(s.kills)}</td><td>${fmtInt(s.damage)}</td></tr>`).join('')
             }</tbody></table>`;
+            // The timeline and the play button take the colour of the selected player
+            $('main').style.setProperty('--me', this.colorOf(this.nick));
+            this.stateKey = '';
+            this.renderStates();
         }
+
+        // Replay: who of the squad is down or dead right now
+        renderStates() {
+            const states = this.meta.team_stats.map((s) => { const tr = this.time !== null && this.squadTracks.get(s.name), p = tr && PubgReplay.playerAt(tr, this.time); return p ? p.state : 'up'; });
+            const key = states.join() + I18n.lang;
+            if (key === this.stateKey) return;
+            this.stateKey = key;
+            $('squad').querySelectorAll('tbody tr').forEach((row, i) => { row.dataset.state = states[i]; row.querySelector('small').textContent = states[i] === 'up' ? '' : t(`state_${states[i]}`); });
+        }
+
+        // Replay: how many are alive and when the blue circle moves next
+        renderHud(zone) {
+            const el = $('hud');
+            el.hidden = !zone;
+            if (!zone) return;
+            const clock = PubgReplay.zoneClock(this.replay, this.time), n = this.data.phases.filter((p) => p.t <= this.time).length;
+            const text = !clock ? '' : clock.closing ? t('zoneCloses', { n: Math.max(1, n), time: fmtClock(clock.left) }) : n ? t('zoneWaits', { n, time: fmtClock(clock.left) }) : t('zoneNone');
+            const html = `<span><b>${num(zone.alive)}</b> ${esc(t('aliveNow'))}</span>${text ? `<span class="${clock.closing ? 'closing' : ''}">${esc(text)}</span>` : ''}`;
+            if (html !== this.hudHtml) el.innerHTML = this.hudHtml = html;
+        }
+
+        playerSelect(id) { return `<select id="${id}" aria-label="${esc(t('player'))}">${this.meta.team_stats.map((s) => `<option ${s.name === this.nick ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`; }
 
         selectPlayer(nick) {
             if (!this.data.players[nick]) nick = this.meta.team_stats[0].name;
@@ -524,8 +574,8 @@
         }
 
         eventText(e) {
-            const title = e.unknown ? t('eliminated') : e.suicide ? t('suicide') : `${t(e.type)} ${e.name || ''}`;
-            const sub = e.unknown ? t('noKillEvent') : [e.weapon === e.name ? '' : e.weapon, e.dist ? t('meters', { n: num(e.dist) }) : ''].filter(Boolean).join(', ');
+            const title = e.unknown ? t('eliminated') : e.suicide ? t('suicide') : `${t(e.type)} ${I18n.cause(e.name)}`;
+            const sub = e.unknown ? t('noKillEvent') : [e.weapon === e.name ? '' : I18n.cause(e.weapon), e.dist ? t('meters', { n: num(e.dist) }) : ''].filter(Boolean).join(', ');
             const tags = [e.headshot && t('headshot'), e.teamKill && t('teamKill'), e.bot && t('bot')].filter(Boolean).join(', ');
             return { title, sub, tags };
         }
@@ -537,17 +587,19 @@
 
         markFuture() {
             const timeline = this.player().timeline;
-            document.querySelectorAll('#log .ev').forEach((el) => {
-                const at = timeline[+el.dataset.ev].t;
-                el.classList.toggle('future', this.time !== null && at !== null && at > this.time);
-            });
+            const next = this.time === null ? -1 : timeline.findIndex((e) => e.t !== null && e.t > this.time);
+            let line = null;
+            document.querySelectorAll('#log .ev').forEach((el) => { if (el.classList.toggle('next', +el.dataset.ev === next)) line = el; });
+            // Keep the line in view while the match plays, but do not fight someone who scrolls the list
+            if (line && next !== this.nextEvent && this.playing && !$('log').matches(':hover')) $('log').scrollTop = line.offsetTop - $('log').offsetTop - $('log').clientHeight / 2;
+            this.nextEvent = next;
         }
 
         // --- Replay clock ---
         setTime(value) {
             if (value === null || !this.replay) { this.time = null; this.playing = false; } else this.time = clamp(value, 0, this.replay.duration);
             this.renderPlayButton();
-            $('wholeBtn').setAttribute('aria-pressed', String(this.time === null));
+            $('wholeBtn').hidden = this.time === null;
             if (this.data) this.markFuture();
             this.render();
         }
@@ -585,19 +637,13 @@
         px(v) { return v / this.mapUnits * WORLD; }
         screen(p) { return { x: this.px(p.x) * this.scale + this.offsetX, y: this.px(p.y) * this.scale + this.offsetY }; }
 
-        // Part of the map that no panel covers. The map itself fills the window.
         view() {
-            const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
-            const box = (sel) => document.querySelector(sel).getBoundingClientRect();
-            const tape = box('.tape');
-            if (tape.width) { // hidden while the statistics are open: keep the last answer
-                const phone = matchMedia('(max-width: 900px)').matches;
-                const x0 = phone ? 0 : box('.matches').right, x1 = phone ? W : box('.side').left;
-                const y0 = box('.bar').bottom + scrollY, y1 = tape.top + scrollY;
-                this.free = { x: x0, y: y0, w: Math.max(80, x1 - x0), h: Math.max(80, y1 - y0) };
-            }
-            const f = this.free || { x: 0, y: 0, w: W, h: H };
-            return { ...f, cx: f.x + f.w / 2, cy: f.y + f.h / 2 };
+            const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+            if (matchMedia('(max-width: 900px)').matches) return { w, h: h - 56, cx: w / 2, cy: h / 2 + 28 }; // only the zone clock lies on the map of a phone
+            // The free part between the panels
+            const size = (q, side) => { const el = document.querySelector(q); return el && el.offsetWidth ? el[side] + 20 : 0; };
+            const left = size('.left', 'offsetWidth') || size('.review', 'offsetWidth'), right = size('.side', 'offsetWidth'), bottom = size('.tape', 'offsetHeight'), top = 76;
+            return { w: w - left - right, h: h - top - bottom, cx: (left + w - right) / 2, cy: (top + h - bottom) / 2 };
         }
 
         resize() {
@@ -628,6 +674,7 @@
 
         fitMap() {
             const { w, h, cx, cy } = this.view();
+            if (!w || !h) return;
             this.scale = Math.max(MIN_SCALE, Math.min(w, h) / WORLD);
             this.offsetX = cx - WORLD * this.scale / 2;
             this.offsetY = cy - WORLD * this.scale / 2;
@@ -709,6 +756,43 @@
             tip.style.top = `${Math.max(4, Math.min(m.y + 14, this.canvas.clientHeight - tip.offsetHeight - 8))}px`;
         }
 
+        // The map as it is on the screen, with the result and the squad, as a PNG file
+        async savePicture() {
+            if (!this.data) return;
+            const W = 1600, H = 900, P = 420, m = this.meta, out = Object.assign(document.createElement('canvas'), { width: W, height: H }), ctx = out.getContext('2d');
+            const src = this.canvas, dpr = src.width / src.clientWidth, v = this.view();
+            // Only the free part between the panels, cut to the shape of the picture
+            const k = Math.max((W - P) / v.w, H / v.h), sw = (W - P) / k, sh = H / k;
+            out.hidden = true; document.body.append(out); // the font picks letter shapes by the language of the page
+            ctx.fillStyle = '#1b202b'; ctx.fillRect(0, 0, W, H);
+            ctx.drawImage(src, (v.cx - sw / 2) * dpr, (v.cy - sh / 2) * dpr, sw * dpr, sh * dpr, P, 0, W - P, H);
+            const ink = '#f5f7fb', muted = '#a7afc0';
+            const text = (s, x, y, size, weight = 400, color = ink, align = 'left', width = P - 64) => { ctx.font = `${weight} ${size}px ${FONT}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'alphabetic'; ctx.fillText(s, x, y, width); };
+            const box = (x, y, w, h, r, color) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fillStyle = color; ctx.fill(); };
+            const place = num(m.rank), teams = (m.lobby || []).length;
+            text(m.map_name || '', 32, 92, 50, 600);
+            text(`${fmtMode(m.mode)}, ${fmtDate(m)}`, 32, 130, 22, 400, muted);
+            const result = teams > 1 ? t('placeOf', { n: place, of: teams }) : t('place', { n: place });
+            ctx.font = `600 30px ${FONT}`;
+            box(32, 158, ctx.measureText(result).width + 36, 54, 16, place === 1 ? '#ffc531' : '#343c4e');
+            text(result, 50, 196, 30, 600, place === 1 ? '#1d1600' : ink);
+            m.team_stats.forEach((s, i) => {
+                const y = 252 + i * 118;
+                box(20, y, P - 40, 106, 24, SQUAD_COLORS[i % SQUAD_COLORS.length]);
+                text(s.name, 42, y + 40, 26, 600, '#17130a', 'left', P - 84);
+                text(`${t('kills')} ${num(s.kills)}`, 42, y + 80, 24, 500, '#17130a');
+                text(`${t('damage')} ${fmtInt(s.damage)}`, P - 42, y + 80, 24, 500, '#17130a', 'right');
+            });
+            text('PUBG Tracker', 32, H - 40, 22, 600, muted);
+            out.remove();
+            let blob = null;
+            try { blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png')); } catch (e) { /* the map image came from a host that does not share it */ }
+            if (!blob) { this.notice(t('saveFailed')); return; }
+            const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `pubg-${String(m.map_name || 'match').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${String(m.created_at || '').slice(0, 10)}.png` });
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        }
+
         // --- Heatmap ---
         async heatPoints(scope, player) {
             if (scope === 'match') return { layers: PubgHeatmap.extractPoints(this.events, player) };
@@ -763,9 +847,8 @@
                 const me = this.squadTracks.get(this.nick), at = me && PubgReplay.playerAt(me, now);
                 if (at) this.center(at);
             }
-            this.drawSurround(ctx, w, h);
             const size = WORLD * this.scale;
-            ctx.fillStyle = '#1c211a';
+            ctx.fillStyle = '#1b202b';
             ctx.fillRect(this.offsetX, this.offsetY, size, size);
             if (this.mapImg) ctx.drawImage(this.mapImg, this.offsetX, this.offsetY, size, size);
             if (this.heat.image) ctx.drawImage(this.heat.image, this.offsetX, this.offsetY, size, size);
@@ -773,7 +856,7 @@
             if ($('main').dataset.view === 'review') { this.review.draw(ctx); return; }
             if (this.layers.plane && this.data.planePath) this.drawPlane(ctx);
             const zone = replaying ? PubgReplay.zoneAt(this.replay, now) : null;
-            if (this.layers.zones) { if (replaying) this.drawZone(ctx, zone, w, h); else this.data.phases.forEach((p) => this.drawCircle(ctx, p.white, 'rgba(255,255,255,0.55)', 1.5)); }
+            if (this.layers.zones) { if (replaying) this.drawZone(ctx, zone, w, h); else this.drawPhases(ctx); }
 
             const team = this.meta.team_stats.map((s) => s.name);
             for (const n of team) {
@@ -791,22 +874,9 @@
             for (const e of p.timeline) if (!replaying || (e.t !== null && e.t <= now)) this.drawSymbol(ctx, e.type, e.loc);
             if (replaying) this.drawSquad(ctx, team, now);
             this.renderFeed(now);
-            this.drawTape(zone);
-        }
-
-        // Around the map: the map itself, enlarged and out of focus
-        drawSurround(ctx, w, h) {
-            if (!this.mapImg) return;
-            if (!this.surround) {
-                const c = this.surround = document.createElement('canvas');
-                c.width = c.height = 24;
-                const g = c.getContext('2d');
-                g.imageSmoothingQuality = 'high';
-                g.drawImage(this.mapImg, 0, 0, 24, 24);
-                g.fillStyle = 'rgba(8, 12, 14, 0.12)'; g.fillRect(0, 0, 24, 24);
-            }
-            const s = Math.max(w, h) * 1.15;
-            ctx.drawImage(this.surround, (w - s) / 2, (h - s) / 2, s, s);
+            this.renderStates();
+            this.renderHud(zone);
+            this.drawTape();
         }
 
         drawCircle(ctx, c, color, width) {
@@ -816,20 +886,37 @@
             ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
         }
 
+        // Whole match: every white circle with its number
+        drawPhases(ctx) {
+            this.data.phases.forEach(({ white }, i) => {
+                this.drawCircle(ctx, white, 'rgba(255,255,255,0.6)', 1.5);
+                const s = this.screen(white), r = this.px(white.r) * this.scale;
+                if (r < 22) return;
+                ctx.beginPath(); ctx.arc(s.x, s.y - r, 11, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+                ctx.fillStyle = '#14170f'; ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(String(i + 1), s.x, s.y - r + 0.5);
+            });
+        }
+
         drawZone(ctx, zone, w, h) {
             if (!zone) return;
+            const size = WORLD * this.scale;
+            ctx.save();
+            ctx.beginPath(); ctx.rect(this.offsetX, this.offsetY, size, size); ctx.clip(); // zones end where the map ends
             if (zone.blue) {
-                const s = this.screen(zone.blue);
-                ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.arc(s.x, s.y, this.px(zone.blue.r) * this.scale, 0, Math.PI * 2, true);
+                const s = this.screen(zone.blue), r = this.px(zone.blue.r) * this.scale;
+                ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.moveTo(s.x + r, s.y); ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
                 ctx.fillStyle = 'rgba(38, 92, 170, 0.34)'; ctx.fill('evenodd');
-                this.drawCircle(ctx, zone.blue, '#4c9df0', 3);
+                this.drawCircle(ctx, zone.blue, '#5b9dff', 3);
             }
-            if (zone.red) {
-                const s = this.screen(zone.red);
-                ctx.beginPath(); ctx.arc(s.x, s.y, this.px(zone.red.r) * this.scale, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(216, 65, 43, 0.28)'; ctx.fill();
+            for (const [c, fill] of [[zone.red, 'rgba(216, 65, 43, 0.28)'], [zone.black, 'rgba(10, 8, 16, 0.5)']]) {
+                if (!c) continue;
+                const s = this.screen(c);
+                ctx.beginPath(); ctx.arc(s.x, s.y, this.px(c.r) * this.scale, 0, Math.PI * 2);
+                ctx.fillStyle = fill; ctx.fill();
             }
             this.drawCircle(ctx, zone.white, '#fff', 2.5);
+            ctx.restore();
         }
 
         drawPlane(ctx) {
@@ -886,7 +973,7 @@
                     continue;
                 }
                 ctx.beginPath(); ctx.arc(s.x, s.y, 4, 0, Math.PI * 2);
-                ctx.fillStyle = p.state === 'down' ? '#a86ad8' : tr.bot ? '#8d917f' : '#ece7d6'; ctx.fill();
+                ctx.fillStyle = p.state === 'down' ? '#9a7bff' : tr.bot ? '#8d917f' : '#ece7d6'; ctx.fill();
                 ctx.lineWidth = 1.5; ctx.strokeStyle = '#14170f'; ctx.stroke();
             }
         }
@@ -910,13 +997,13 @@
             for (const [name, i] of order) {
                 const tr = this.squadTracks.get(name), p = tr && PubgReplay.playerAt(tr, now);
                 if (!p || (p.state === 'dead' && name === this.nick)) continue; // the selected player has a death symbol
-                const s = this.screen(p), r = name === this.nick ? 12 : 10;
+                const s = this.screen(p), r = name === this.nick ? 14 : 11;
                 ctx.save();
                 ctx.globalAlpha = p.state === 'dead' ? 0.45 : 1;
                 ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
                 ctx.fillStyle = SQUAD_COLORS[i % SQUAD_COLORS.length]; ctx.fill();
-                ctx.lineWidth = name === this.nick ? 3 : 2; ctx.strokeStyle = p.state === 'down' ? '#a86ad8' : name === this.nick ? '#fff' : '#14170f'; ctx.stroke();
-                ctx.fillStyle = '#14170f'; ctx.font = `800 ${r + 4}px 'Sofia Sans Condensed', sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.lineWidth = name === this.nick ? 3 : 2; ctx.strokeStyle = p.state === 'down' ? '#9a7bff' : name === this.nick ? '#fff' : '#14170f'; ctx.stroke();
+                ctx.fillStyle = '#14170f'; ctx.font = `700 ${r + 2}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                 ctx.fillText(p.state === 'dead' ? '×' : String(i + 1), s.x, s.y + 1);
                 ctx.restore();
             }
@@ -928,57 +1015,50 @@
             if (key === this.feedKey) return;
             this.feedKey = key;
             const name = (p) => `<span${this.squadTracks.has(p.name) ? ` style="color:${this.colorOf(p.name)}"` : ''}>${esc(p.name)}</span>`;
-            $('feed').innerHTML = items.map((k) => `<div>${k.killer ? name(k.killer) : ''}<span class="gun">${esc(k.weapon)}</span>${name(k.victim)}</div>`).join('');
+            $('feed').innerHTML = items.map((k) => `<div>${k.killer ? name(k.killer) : ''}<span class="gun">${esc(I18n.cause(k.weapon))}</span>${name(k.victim)}</div>`).join('');
         }
 
         // Timeline: how many are alive, when circles appear, what the selected player did
-        drawTape(zone) {
+        drawTape() {
             const { ctx, w, h } = fitCanvas($('tapeCanvas'));
-            const R = this.replay, track = $('tapeTrack');
-            $('clock').textContent = fmtClock(this.time === null ? (R ? R.duration : num(this.meta.duration)) : this.time);
+            const R = this.replay, track = $('tapeTrack'), color = this.colorOf(this.nick);
+            const length = fmtClock(R ? R.duration : num(this.meta.duration));
+            $('clock').textContent = this.time === null ? length : fmtClock(this.time);
+            $('clockSub').textContent = this.time === null ? t('wholeMatch') : t('clockOf', { time: length });
             track.setAttribute('aria-valuenow', Math.round(this.time === null ? (R ? R.duration : 0) : this.time));
             track.setAttribute('aria-valuetext', this.time === null ? t('wholeMatch') : fmtClock(this.time));
             if (!R) return;
             const x = (s) => s / R.duration * w;
-            const top = 18, bottom = h - 2;
-            const font = (weight) => `${weight} 13px 'Sofia Sans Condensed', sans-serif`;
-            ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(0, top, w, bottom - top);
-
+            const top = 20, bottom = h - 4;
             const most = Math.max(1, ...R.zones.map((z) => z.alive));
             const area = () => {
                 ctx.beginPath(); ctx.moveTo(0, bottom);
                 let last = 0;
-                for (const z of R.zones) { last = z.alive / most * (bottom - top - 4); ctx.lineTo(x(z.t), bottom - last); }
+                for (const z of R.zones) { last = z.alive / most * (bottom - top - 2) + 2; ctx.lineTo(x(z.t), bottom - last); }
                 ctx.lineTo(w, bottom - last); ctx.lineTo(w, bottom); ctx.closePath();
             };
-            area(); ctx.fillStyle = 'rgba(255,255,255,0.24)'; ctx.fill();
-            if (this.time !== null) {
-                ctx.save(); ctx.beginPath(); ctx.rect(0, 0, x(this.time), h); ctx.clip(); area(); ctx.fillStyle = 'rgba(255,196,61,0.6)'; ctx.fill(); ctx.restore();
-            }
+            ctx.save();
+            ctx.beginPath(); ctx.roundRect(0, top, w, bottom - top, 8); ctx.clip();
+            area(); ctx.fillStyle = '#3a4357'; ctx.fill();
+            ctx.beginPath(); ctx.rect(0, 0, this.time === null ? w : x(this.time), h); ctx.clip();
+            area(); ctx.globalAlpha = this.time === null ? 0.55 : 1; ctx.fillStyle = color; ctx.fill();
+            ctx.restore();
 
-            ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-            const phases = this.data.phases;
-            phases.forEach((p, i) => {
-                const px = x(p.t), room = x(i + 1 < phases.length ? phases[i + 1].t : R.duration) - px;
-                ctx.fillStyle = 'rgba(76,157,240,0.8)'; ctx.fillRect(px, 2, 1.5, bottom - 2);
-                const label = t('phase', { n: i + 1 });
-                ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = font(400);
-                ctx.fillText(ctx.measureText(label).width + 8 < room ? label : String(i + 1), px + 5, 8);
+            ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = `500 14px ${FONT}`;
+            this.data.phases.forEach((p, i) => {
+                ctx.fillStyle = 'rgba(91,157,255,0.6)'; ctx.fillRect(x(p.t), 0, 2, bottom);
+                ctx.fillStyle = '#a7afc0'; ctx.fillText(String(i + 1), x(p.t) + 7, 8);
             });
+            // Fights close to each other stand side by side
+            let edge = -Infinity;
             for (const e of this.player().timeline) {
                 if (e.t === null) continue;
-                ctx.save(); ctx.translate(clamp(x(e.t), 9, w - 9), (top + bottom) / 2); (SYMBOLS[e.type] || SYMBOLS.DEATH)(ctx); ctx.restore();
+                edge = Math.max(x(e.t), edge + 19);
+                ctx.save(); ctx.translate(clamp(edge, 11, w - 11), bottom - 14); ctx.scale(1.2, 1.2); (SYMBOLS[e.type] || SYMBOLS.DEATH)(ctx); ctx.restore();
             }
             if (this.time !== null) {
                 const px = clamp(x(this.time), 1, w - 1);
-                ctx.fillStyle = '#ece7d6'; ctx.fillRect(px - 1, 0, 2, h);
-                if (zone) {
-                    const label = `${t('alive')} ${num(zone.alive)}`;
-                    ctx.font = font(700);
-                    const tw = ctx.measureText(label).width + 10, lx = clamp(px - tw / 2, 0, w - tw);
-                    ctx.fillStyle = '#ece7d6'; ctx.fillRect(lx, 0, tw, 16);
-                    ctx.fillStyle = '#14170f'; ctx.fillText(label, lx + 5, 8.5);
-                }
+                ctx.beginPath(); ctx.roundRect(px - 2, 12, 4, h - 12, 2); ctx.fillStyle = '#fff'; ctx.fill();
             }
         }
     }

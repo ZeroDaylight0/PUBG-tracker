@@ -823,11 +823,10 @@ STATIC_FILES = {
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     **{f"/{name}.js": (f"{name}.js", "application/javascript; charset=utf-8")
-       for name in ("telemetry", "pubg-data", "heatmap", "replay", "stats", "i18n", "app", "start", "glass",
-                    "review", "review-view", "stats-view", "seasons", "ui")},
+       for name in ("telemetry", "pubg-data", "heatmap", "replay", "stats", "i18n", "app", "start",
+                    "review", "review-view", "compare", "compare-view", "stats-view", "seasons", "ui")},
     **{f"/fonts/{name}.woff2": (f"fonts/{name}.woff2", "font/woff2")
-       for name in ("sofia-sans-latin", "sofia-sans-cyrillic",
-                    "sofia-sans-condensed-latin", "sofia-sans-condensed-cyrillic")},
+       for name in ("rubik-latin", "rubik-cyrillic")},
 }
 # The demo and the browser mode read maps and telemetry straight from PUBG / GitHub
 CONTENT_SECURITY_POLICY = "; ".join((
@@ -948,7 +947,7 @@ class PubgProxyHandler(http.server.BaseHTTPRequestHandler):
     def _route_get(self, path, query):
         if path == "/matches_list":
             self._send_json([
-                {"id": i + 1, "match_id": m["match_id"], "map": m["map_name"], "mode": m["mode"],
+                {"id": i + 1, "match_id": m["match_id"], "map": m["map_name"], "map_id": m["map"], "mode": m["mode"],
                  "created_at": m["created_at"], "date": m["date"], "rank": m["rank"], "kills": m["kills"], "knocks": m["knocks"],
                  "damage": m["damage"], "survived": m["survived"]}
                 for i, m in enumerate(SEARCHES.get(self._client()))

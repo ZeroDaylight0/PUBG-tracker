@@ -77,6 +77,18 @@
         })).filter((r) => r.row);
     }
 
+    // Results by the time of day in steps of four hours. hourOf: local hour of a row, NaN when the date is unknown
+    function byHour(rows, hourOf) {
+        const groups = new Map();
+        for (const r of rows) {
+            const h = hourOf(r);
+            if (!(h >= 0)) continue;
+            const from = Math.floor(h / 4) * 4;
+            groups.set(from, [...(groups.get(from) || []), r]);
+        }
+        return [...groups].map(([key, g]) => Object.assign({ key }, summarize(g))).sort((a, b) => a.key - b.key);
+    }
+
     // Results with every teammate, most matches together first. row.mates: names
     function withMates(rows) {
         const groups = new Map();
@@ -84,5 +96,5 @@
         return [...groups].map(([key, g]) => Object.assign({ key }, summarize(g))).sort((a, b) => b.matches - a.matches || a.key.localeCompare(b.key));
     }
 
-    return { summarize, groupBy, trend, records, withMates };
+    return { summarize, groupBy, trend, records, withMates, byHour };
 });

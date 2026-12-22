@@ -49,6 +49,33 @@ test('zone: blue moves smoothly, white jumps', () => {
     assert.deepStrictEqual([R.zoneAt(r, 20).white.r, R.zoneAt(r, 20).alive], [500, 80]);
 });
 
+test('zone: the last circle closes to nothing and the clock knows when the blue circle moves', () => {
+    const z = (t, r, x = 5) => ({ _T: 'LogGameStatePeriodic', _D: iso(t), gameState: { safetyZonePosition: { x, y: 5 }, safetyZoneRadius: r, blackZonePosition: { x: 1, y: 2 }, blackZoneRadius: t === 20 ? 30 : 0 } });
+    const r = build([z(0, 1000), z(10, 1000), z(20, 800), z(30, 500), z(40, 500), z(50, 0, 0)]);
+    assert.deepStrictEqual(r.moves, [{ from: 10, to: 30 }, { from: 40, to: 50 }]);
+    assert.deepStrictEqual(R.zoneClock(r, 4), { closing: false, left: 6 });
+    assert.deepStrictEqual(R.zoneClock(r, 12), { closing: true, left: 18 });
+    assert.deepStrictEqual(R.zoneClock(r, 30), { closing: false, left: 10 });
+    assert.strictEqual(R.zoneClock(r, 50), null);
+    assert.deepStrictEqual(R.zoneAt(r, 60).blue, { x: 5, y: 5, r: 0 });
+    assert.strictEqual(R.zoneAt(r, 45).blue.r, 250);
+    assert.strictEqual(R.zoneAt(r, 20).black.r, 30);
+    assert.strictEqual(R.zoneAt(r, 30).black, null);
+    assert.strictEqual(build([z(0, 0), z(10, 900)]).zones[0].blue, null); // not announced yet is not the same as closed
+});
+
+test('demo: blue only shrinks and always contains white', () => {
+    for (const m of JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'demo', 'matches.json'), 'utf8'))) {
+        const events = JSON.parse(fs.readFileSync(path.join(__dirname, '..', m.telemetry), 'utf8'));
+        const data = T.parse(events, m.team_stats.map((s) => s.name), {});
+        const r = R.build(events, { startTime: data.startTime });
+        r.zones.forEach((z, i) => assert.ok(!i || z.blue.r <= r.zones[i - 1].blue.r + 1, `${m.match_id} blue never grows`));
+        for (const z of r.zones) {
+            if (z.white) assert.ok(Math.hypot(z.white.x - z.blue.x, z.white.y - z.blue.y) + z.white.r <= z.blue.r + 3, `${m.match_id} white is inside blue at ${z.t}`);
+        }
+    }
+});
+
 test('empty or broken telemetry', () => {
     assert.strictEqual(build([]).duration, 0);
     assert.strictEqual(build([null, {}, { _T: 'LogPlayerPosition', _D: iso(1) }, { _T: 'LogPlayerKillV2', _D: iso(2) }]).tracks.length, 0);

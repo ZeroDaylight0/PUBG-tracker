@@ -89,11 +89,32 @@
         }
 
         const byTime = (a, b) => a.t - b.t;
-        zones.sort(byTime); feed.sort(byTime); crates.sort(byTime);
+        zones.sort(byTime);
+        // The last blue circle closes completely: a radius of 0 after a real circle means that no place is safe
+        zones.forEach((z, i) => { const old = i && zones[i - 1].blue; if (!z.blue && old) z.blue = { x: old.x, y: old.y, r: 0 }; });
+        feed.sort(byTime); crates.sort(byTime);
         for (const tr of tracks.values()) {
             tr.samples.sort(byTime); tr.states.sort(byTime);
         }
-        return { duration: Math.ceil(duration), tracks: [...tracks.values()], zones, feed, crates };
+        return { duration: Math.ceil(duration), tracks: [...tracks.values()], zones, moves: closings(zones), feed, crates };
+    }
+
+    // When the blue circle closes: [{ from, to }]
+    function closings(zones) {
+        const out = [];
+        for (let i = 1; i < zones.length; i++) {
+            const a = zones[i - 1], b = zones[i];
+            if (!a.blue || !b.blue || a.blue.r - b.blue.r <= a.blue.r * 0.002) continue;
+            const last = out[out.length - 1];
+            if (last && last.to === a.t) last.to = b.t; else out.push({ from: a.t, to: b.t });
+        }
+        return out;
+    }
+
+    // { closing, left }: is the blue circle moving, and seconds until that changes. null when it will not move again
+    function zoneClock(replay, t) {
+        const move = replay.moves.find((m) => t < m.to);
+        return move ? { closing: t >= move.from, left: Math.ceil((t >= move.from ? move.to : move.from) - t) } : null;
     }
 
     // { x, y, state: 'up' | 'down' | 'dead', since } or null before the player is first seen
@@ -120,7 +141,7 @@
         if (i < 0) return null;
         const a = z[i], b = z[i + 1];
         const f = b ? (t - a.t) / (b.t - a.t || 1) : 0;
-        return { blue: lerpCircle(a.blue, b && b.blue, f), white: a.white, red: a.red, alive: a.alive, teams: a.teams };
+        return { blue: lerpCircle(a.blue, b && b.blue, f), white: a.white, red: a.red, black: a.black, alive: a.alive, teams: a.teams };
     }
 
     // Kills in the window (t - seconds, t], newest first
@@ -133,5 +154,5 @@
         return out;
     }
 
-    return { build, playerAt, zoneAt, recentFeed, lastIndex };
+    return { build, playerAt, zoneAt, zoneClock, recentFeed, lastIndex };
 });

@@ -401,7 +401,14 @@ class Database:
                 "SELECT DISTINCT map_id FROM matches WHERE map_id IS NOT NULL ORDER BY map_id").fetchall()]
             modes = [r[0] for r in conn.execute(
                 "SELECT DISTINCT game_mode FROM matches WHERE game_mode IS NOT NULL ORDER BY game_mode").fetchall()]
-        return {"players": [dict(r) for r in players], "maps": maps, "modes": modes}
+            # People who often play in the same squad, to offer them for a comparison
+            mates = conn.execute(
+                "SELECT o.account_id, MAX(o.name) AS name, COUNT(DISTINCT o.match_id) AS matches "
+                "FROM players pl JOIN participants p ON p.account_id = pl.account_id "
+                "JOIN participants o ON o.match_id = p.match_id AND o.roster_id = p.roster_id "
+                "WHERE o.account_id NOT IN (SELECT account_id FROM players) "
+                "GROUP BY o.account_id ORDER BY matches DESC, name LIMIT 30").fetchall()
+        return {"players": [dict(r) for r in players], "maps": maps, "modes": modes, "mates": [dict(r) for r in mates]}
 
     def player_matches(self, account_id, limit=1000):
         """Stats of one player and the names of the teammates in every stored match, newest first."""

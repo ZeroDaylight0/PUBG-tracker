@@ -33,6 +33,9 @@ page, and it is sent from your browser to `api.pubg.com` only.
   teammate, best matches.
 - **Seasons**: official statistics of past seasons side by side, normal and ranked, with ranks, points
   and the change from season to season.
+- **Comparison** of up to four players: who carries the squad, every metric on one scale, a chart
+  of seasons, maps and the latest matches together.
+- **Picture of a match**: the map with the result and the squad as a PNG file.
 - **Squad review**: which landings end with the best places, where and when the squad dies,
   over all matches on a map.
 - **Match details**: damage, hits and kills by weapon, damage taken, bot kills, heals, boosts,
@@ -45,7 +48,7 @@ page, and it is sent from your browser to `api.pubg.com` only.
   for one match or for **all stored matches on the same map**.
 - **Local match database** (SQLite): history keeps growing past the ~20 matches / 14 days the
   PUBG API returns, with filters by player, map and mode.
-- Glass interface over a full-window map, in English and Russian; works on phones (pinch to zoom).
+- Interface in English and Russian; works on phones (pinch to zoom).
 - Search by nickname and platform, latest 1–20 matches. The PUBG API key stays outside source control.
 
 ## Live demo
@@ -126,6 +129,7 @@ or extra package is needed (Python's built-in `sqlite3`).
 | Start screen | ![Start screen](docs/images/start-screen.jpg) |
 | Tactical map | ![Tactical map](docs/images/tactical-map.jpg) |
 | Statistics | ![Statistics](docs/images/statistics.jpg) |
+| Comparison | ![Comparison](docs/images/comparison.jpg) |
 | Squad review | ![Squad review](docs/images/squad-review.jpg) |
 
 ## Requirements
@@ -213,13 +217,14 @@ keep it on a trusted network or behind a reverse proxy with authentication.
 1. Enter a PUBG nickname.
 2. Select Steam, Kakao, PlayStation, Xbox or Stadia.
 3. Choose the number of recent matches.
-4. Select a match in the history panel (*Search* tab), or browse older ones in
+4. Select a match in the left panel (*Latest* tab), or browse older ones in
    the *Stored* tab.
 5. Select a squad member to draw their route and events on the map.
-6. Use the right panel for the combat log, player details and the lobby.
-7. Press play to watch the match, open **Statistics** for all matches and seasons of the player, or
-   **Squad review** for landings and deaths on this map.
-8. Turn on the **Heatmap** and pick layers and scope.
+6. Open **Events and details** for the combat log, player details and the lobby.
+7. Press play to watch the match, open **Compare** to compare players, **Statistics** for all
+   matches and seasons of the player, or
+   **Review** for landings and deaths on this map.
+8. Turn on the heatmap (the flame button) and pick layers and scope.
 
 The *Detailed map* layer downloads the official high-resolution map (about 100 MB per map). The
 local server caches it on disk, so it is on by default there and off in the live demo.
@@ -235,12 +240,13 @@ PUBG-tracker/
 ├── index.html, app.js     # Map, replay and statistics
 ├── start.html, start.js   # Search screen
 ├── app.css, fonts/        # Styles and fonts (no build step, no CDN)
-├── glass.js               # Lens effect on the edges of the glass panels
 ├── i18n.js                # Interface texts in English and Russian
 ├── replay.js              # Positions, zones and kill feed at any second
 ├── stats.js               # Statistics over several matches, comparison with earlier ones
 ├── seasons.js             # Official season statistics
 ├── stats-view.js          # Statistics view
+├── compare.js             # Several players side by side
+├── compare-view.js        # Comparison view
 ├── review.js              # Squad review: landings and deaths as places
 ├── review-view.js         # Squad review view
 ├── ui.js                  # Helpers shared by the views

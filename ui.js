@@ -19,9 +19,10 @@
         const d = new Date(m.created_at || NaN);
         return isNaN(d) ? String(m.date || '') : d.toLocaleString(I18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     }
+    const fmtDay = (m) => { const d = new Date(m.created_at || NaN); return isNaN(d) ? String(m.date || '').split(' ')[0] : d.toLocaleDateString(I18n.lang, { day: 'numeric', month: 'short' }); };
     const press = (buttons, on) => buttons.forEach((b) => b.setAttribute('aria-pressed', String(on(b))));
     // Segmented switch: options are [value, text]
-    const seg = (attr, options, active) => `<div class="seg small" role="group">${options.map(([v, text]) => `<button type="button" data-${attr}="${esc(v)}" aria-pressed="${v === active}">${esc(text)}</button>`).join('')}</div>`;
+    const seg = (attr, options, active) => `<div class="seg" role="group">${options.map(([v, text]) => `<button type="button" data-${attr}="${esc(v)}" aria-pressed="${v === active}">${esc(text)}</button>`).join('')}</div>`;
     // Redrawing replaces the pressed button, so the focus goes to its copy
     function onSeg(el, attr, change) {
         el.querySelectorAll(`[data-${attr}]`).forEach((b) => {
@@ -29,5 +30,9 @@
         });
     }
 
-    window.PubgUi = { t, $, esc, num, clamp, fmtInt, fmtDec, fmtPct, fmtClock, fmtMode, fmtDate, press, seg, onSeg };
+    // Players of the squad, in the order of the numbers 1-4 in the game
+    const COLORS = ['#ffc531', '#ff7a4d', '#55a8ff', '#5fd47a'];
+    const FONT = "Rubik, sans-serif"; // for canvases
+
+    window.PubgUi = { COLORS, FONT, t, $, esc, num, clamp, fmtInt, fmtDec, fmtPct, fmtClock, fmtMode, fmtDate, fmtDay, press, seg, onSeg };
 })();

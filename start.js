@@ -94,6 +94,10 @@
             $('apiKey').value = PubgData.apiKey.get();
             $('rememberKey').checked = PubgData.apiKey.remembered();
         }
+        // A search from the header of the tracker
+        let wanted = '';
+        try { wanted = sessionStorage.getItem('pubgTrackerFind') || ''; sessionStorage.removeItem('pubgTrackerFind'); } catch (e) { /* storage is disabled */ }
+        if (wanted) { $('nickname').value = wanted; $('startForm').requestSubmit(); }
         startZone(mode === 'server' ? 'fetch_image?map_id=Baltic_Main&q=low' : new PubgData.BrowserSource({ matches: [] }).mapUrl('Baltic_Main', 'low'));
     });
     const recent = read(RECENT_KEY, []);
@@ -111,8 +115,8 @@
             const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
             if (!w || !h) return;
             canvas.width = w * dpr; canvas.height = h * dpr;
-            const wide = w > 900, s = Math.max(w * (wide ? 1.38 : 1.12), h * 1.12);
-            const cx = wide ? w * 0.64 : w / 2, cy = h / 2, ox = cx - white.x * s, oy = cy - white.y * s;
+            const s = Math.max(w * 1.3, h * 1.3);
+            const cx = w > 900 ? (w + 430) / 2 : w / 2, cy = h / 2, ox = cx - white.x * s, oy = cy - white.y * s;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             if (map.naturalWidth) ctx.drawImage(map, ox, oy, s, s);
             const r = white.r * s;
@@ -120,7 +124,7 @@
             const bx = cx + 0.05 * s * (1 - k), by = cy - 0.03 * s * (1 - k);
             ctx.fillStyle = 'rgba(38, 92, 170, 0.42)';
             ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.arc(bx, by, blue, 0, Math.PI * 2, true); ctx.fill('evenodd');
-            ctx.lineWidth = 3; ctx.strokeStyle = '#4c9df0'; ctx.beginPath(); ctx.arc(bx, by, blue, 0, Math.PI * 2); ctx.stroke();
+            ctx.lineWidth = 3; ctx.strokeStyle = '#5b9dff'; ctx.beginPath(); ctx.arc(bx, by, blue, 0, Math.PI * 2); ctx.stroke();
             ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
         }
         function step(now) {

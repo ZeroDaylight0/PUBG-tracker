@@ -9,9 +9,11 @@
 </head>
 <body>
     <main class="start">
-        <div class="start-form glass" data-lens>
-            <button type="button" id="langBtn" class="btn quiet lang" data-i18n="switchLang"></button>
-            <h1>PUBG Tracker</h1>
+        <div class="start-form">
+            <div class="start-top">
+                <h1>PUBG Tracker</h1>
+                <button type="button" id="langBtn" class="btn" data-i18n="switchLang"></button>
+            </div>
             <p data-i18n="tagline"></p>
             <p class="note" id="browserNote" data-i18n="browserNote" hidden></p>
             <form id="startForm" novalidate>
@@ -21,12 +23,12 @@
                     <label class="check"><input type="checkbox" id="rememberKey"> <span data-i18n="remember"></span></label>
                     <small><span data-i18n="keyHint"></span> <a href="https://developer.pubg.com/" target="_blank" rel="noopener">developer.pubg.com</a></small>
                 </div>
+                <div class="pair">
                 <div class="field">
                     <label for="nickname" data-i18n="nickname"></label>
                     <input type="text" id="nickname" autocomplete="off" autocapitalize="off" spellcheck="false">
                     <small data-i18n="nickHint"></small>
                 </div>
-                <div class="recent" id="recent" hidden></div>
                 <div class="field">
                     <label for="platform" data-i18n="platform"></label>
                     <select id="platform">
@@ -38,6 +40,8 @@
                         <option value="stadia">Stadia</option>
                     </select>
                 </div>
+                </div>
+                <div class="recent" id="recent" hidden></div>
                 <div class="field">
                     <label for="matchCount" data-i18n="count"></label>
                     <div class="count"><input type="range" id="matchCount" min="1" max="20" value="10"><output id="matchValue" for="matchCount">10</output></div>
@@ -60,6 +64,5 @@
     <script src="seasons.js"></script>
     <script src="pubg-data.js"></script>
     <script src="start.js"></script>
-    <script src="glass.js"></script>
 </body>
 </html>

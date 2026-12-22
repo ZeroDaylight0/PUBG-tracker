@@ -246,16 +246,20 @@ for _cfg in MATCHES:
     _cfg["fights"] = [(f[0], f[1], f[2].removeprefix("ai:"), *f[3:]) for f in _cfg["fights"]]
 
 
-def season_stats():
-    """Official season stats of the demo player, as the local server returns them."""
-    rnd, seasons, tiers = random.Random(5), [], ["Silver", "Gold", "Gold", "Platinum", "Platinum", "Diamond"]
+# Seed, skill in the first season, change per season
+SEASON_FORMS = {"DemoPlayer": (5, 0.85, 0.09), "Kotik_Pro": (11, 1.0, 0.02), "MedicMax": (12, 0.7, 0.05), "Sn1per_Wolf": (13, 1.3, -0.03)}
+
+
+def season_stats(seed=5, base=0.85, step=0.09):
+    """Official season stats of one demo player, as the local server returns them."""
+    rnd, seasons, tiers = random.Random(seed), [], ["Silver", "Gold", "Gold", "Platinum", "Platinum", "Diamond"]
     for i, tier in enumerate(tiers):
         def played(rounds, skill):
             wins, kills = round(rounds * rnd.uniform(0.04, 0.07) * skill), round(rounds * rnd.uniform(1.2, 1.5) * skill)
             return {"roundsPlayed": rounds, "wins": wins, "losses": rounds - wins, "top10s": round(rounds * 0.3 * skill), "kills": kills,
                     "damageDealt": round(rounds * rnd.uniform(185, 215) * skill, 1), "headshotKills": round(kills * rnd.uniform(0.17, 0.27)),
                     "longestKill": round(rnd.uniform(240, 480), 1)}
-        skill, short = 0.85 + i * 0.09, 0.35 if i == len(tiers) - 1 else 1
+        skill, short = base + i * step, 0.35 if i == len(tiers) - 1 else 1
         normal = {"squad-fpp": played(round(rnd.randint(140, 260) * short), skill), "duo-fpp": played(round(rnd.randint(30, 70) * short), skill)}
         r = played(round(rnd.randint(45, 110) * short), skill * 0.9)
         points = 1500 + i * 420 + rnd.randint(0, 180)
@@ -265,7 +269,7 @@ def season_stats():
                                 "currentRankPoint": points, "bestRankPoint": points + 90,
                                 "currentTier": {"tier": tier, "subTier": str(4 - i % 3)}, "bestTier": best}}
         seasons.append({"number": 33 + i, "current": i == len(tiers) - 1, "stats": {"normal": normal, "ranked": ranked}})
-    return {"account_id": account_id("DemoPlayer"), "seasons": seasons[::-1], "total": len(seasons), "pending": 0, "error": None}
+    return {"seasons": seasons[::-1], "total": len(seasons), "pending": 0, "error": None}
 
 
 def iso(base, t):
@@ -599,7 +603,7 @@ def main():
         (OUT / f"telemetry-{i}.json").write_text(json.dumps(events, separators=(",", ":")), encoding="utf-8")
         summary = app.summarize_match(match, f"account.demo.{cfg['squad'][0].lower()}", cfg["squad"][0])
         summaries.append(summary)
-    (OUT / "seasons.json").write_text(json.dumps(season_stats(), separators=(",", ":")), encoding="utf-8")
+    (OUT / "seasons.json").write_text(json.dumps({account_id(name): season_stats(*form) for name, form in SEASON_FORMS.items()}, separators=(",", ":")), encoding="utf-8")
     (OUT / "matches.json").write_text(json.dumps(summaries, separators=(",", ":")), encoding="utf-8")
     print(f"Wrote {len(summaries)} demo matches to {OUT}")
 

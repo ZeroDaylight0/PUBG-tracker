@@ -372,7 +372,8 @@ class ServerTest(unittest.TestCase):
             for ref in refs:
                 self.assertIn("/" + ref, app.STATIC_FILES, page)
         for ref in re.findall(r"url\(([^)]+)\)", (ROOT / "app.css").read_text(encoding="utf-8")):
-            self.assertIn("/" + ref, app.STATIC_FILES)
+            if not ref.startswith('"data:'):  # drawn in the style sheet itself
+                self.assertIn("/" + ref, app.STATIC_FILES)
         for bad in ("/app.py", "/../app.py", "/data/../app.py", "/storage/pubg-tracker.sqlite3", "/.env"):
             res, _ = self.request("GET", bad)
             self.assertEqual(res.status, 404, bad)

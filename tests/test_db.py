@@ -165,6 +165,8 @@ class HistoryTest(TempDbTest):
         self.assertEqual(f["maps"], ["Baltic_Main", "Desert_Main"])
         self.assertEqual(f["modes"], ["duo", "squad-fpp"])
         self.assertEqual(f["players"][0]["matches"], 25)
+        # Squad mates can be compared without a search of their own; enemies are not offered
+        self.assertEqual([(m["name"], m["matches"]) for m in f["mates"]], [("Bravo", 25)])
 
     def test_matches_on_map(self):
         self.db.save_telemetry("m01", [])
