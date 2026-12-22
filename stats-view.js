@@ -74,7 +74,7 @@
             const T = PubgStats.trend(shown);
             el.innerHTML = `
                 <div class="stats-head"><div><h2>${esc(t(T ? `trend_${T.verdict}` : 'statsTitle', { name: player.name }))}</h2><p class="muted">${esc(T ? t('trendOf', { all: S.matches, n: T.size }) : t('trendFew', { all: S.matches }))}</p></div>
-                    <select id="statsMode" aria-label="${esc(t('mode'))}"><option value="">${esc(t('allModes'))}</option>${modes.map((x) => `<option value="${esc(x)}" ${x === this.mode ? 'selected' : ''}>${esc(fmtMode(x))}</option>`).join('')}</select></div>
+                    <div class="pick">${this.tracker.playerSelect('statsWho')}<select id="statsMode" aria-label="${esc(t('mode'))}"><option value="">${esc(t('allModes'))}</option>${modes.map((x) => `<option value="${esc(x)}" ${x === this.mode ? 'selected' : ''}>${esc(fmtMode(x))}</option>`).join('')}</select></div></div>
                 ${shown.length ? `${this.totalsHtml(shown, S, T)}
                 <div class="split"><section><div class="chart-head"><h3>${esc(t('perMatch'))}</h3>${seg('metric', ['damage', 'kills', 'survived'].map((k) => [k, t(k)]), m)}</div>
                 <div class="chart"><div class="grid">${lines.map((v) => `<span style="top:${(100 - v / max * 100).toFixed(2)}%">${v ? esc(fmt(v)) : ''}</span>`).join('')}</div>
@@ -82,8 +82,9 @@
                     <div class="tooltip" id="barTip" hidden></div></div>
                 <p class="muted"><i class="key"></i>${esc(t('oldNew'))}</p></section>${this.recordsHtml(shown)}</div>` : `<p class="muted">${esc(t('noStats'))}</p>`}
                 <section id="seasons" class="seasons"></section>
-                ${shown.length ? `<div class="tables">${table('byMap', PubgStats.groupBy(shown, 'map_name'), (k) => k)}${table('withMates', PubgStats.withMates(shown).slice(0, 10), (k) => k)}${modes.length > 1 && !this.mode ? table('byMode', PubgStats.groupBy(shown, 'mode'), fmtMode) : ''}</div>` : ''}`;
+                ${shown.length ? `<div class="tables">${table('byMap', PubgStats.groupBy(shown, 'map_name'), (k) => k)}${table('withMates', PubgStats.withMates(shown).slice(0, 10), (k) => k)}${table('byHour', PubgStats.byHour(shown, (r) => new Date(r.created_at).getHours()), (k) => t('hours', { from: String(k).padStart(2, '0'), to: String((k + 4) % 24).padStart(2, '0') }))}${modes.length > 1 && !this.mode ? table('byMode', PubgStats.groupBy(shown, 'mode'), fmtMode) : ''}</div>` : ''}`;
             this.drawSeasons();
+            $('statsWho').onchange = (e) => { this.tracker.selectPlayer(e.target.value); this.render(); };
             $('statsMode').onchange = (e) => { this.mode = e.target.value; this.draw(); };
             if (!shown.length) return;
             onSeg(el, 'metric', (v) => { this.metric = v; this.draw(); });

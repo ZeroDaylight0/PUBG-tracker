@@ -33,6 +33,9 @@ page, and it is sent from your browser to `api.pubg.com` only.
   teammate, best matches.
 - **Seasons**: official statistics of past seasons side by side, normal and ranked, with ranks, points
   and the change from season to season.
+- **Comparison** of up to four players: averages, who carries the squad, seasons, maps and the latest
+  matches together, side by side.
+- **Picture of a match**: the map with the result and the squad as a PNG file.
 - **Squad review**: which landings end with the best places, where and when the squad dies,
   over all matches on a map.
 - **Match details**: damage, hits and kills by weapon, damage taken, bot kills, heals, boosts,
@@ -126,6 +129,7 @@ or extra package is needed (Python's built-in `sqlite3`).
 | Start screen | ![Start screen](docs/images/start-screen.jpg) |
 | Tactical map | ![Tactical map](docs/images/tactical-map.jpg) |
 | Statistics | ![Statistics](docs/images/statistics.jpg) |
+| Comparison | ![Comparison](docs/images/comparison.jpg) |
 | Squad review | ![Squad review](docs/images/squad-review.jpg) |
 
 ## Requirements
@@ -217,7 +221,8 @@ keep it on a trusted network or behind a reverse proxy with authentication.
    the *Stored* tab.
 5. Select a squad member to draw their route and events on the map.
 6. Use the right panel for the combat log, player details and the lobby.
-7. Press play to watch the match, open **Statistics** for all matches and seasons of the player, or
+7. Press play to watch the match, open **Who is better** to compare players, **Statistics** for all
+   matches and seasons of the player, or
    **Squad review** for landings and deaths on this map.
 8. Turn on the **Heatmap** and pick layers and scope.
 
@@ -240,6 +245,8 @@ PUBG-tracker/
 ├── stats.js               # Statistics over several matches, comparison with earlier ones
 ├── seasons.js             # Official season statistics
 ├── stats-view.js          # Statistics view
+├── compare.js             # Several players side by side
+├── compare-view.js        # Comparison view
 ├── review.js              # Squad review: landings and deaths as places
 ├── review-view.js         # Squad review view
 ├── ui.js                  # Helpers shared by the views

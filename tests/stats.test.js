@@ -59,3 +59,8 @@ test('records and teammates', () => {
     const withNames = rows.map((r, i) => ({ ...r, mates: i ? ['Bravo', 'Cat'].slice(0, i) : ['Cat'] }));
     assert.deepStrictEqual(S.withMates(withNames).map((g) => [g.key, g.matches, g.wins]), [['Bravo', 2, 0], ['Cat', 2, 1]]);
 });
+
+test('by time of day', () => {
+    const r = S.byHour([{ h: 23, kills: 2 }, { h: 20, kills: 4 }, { h: 1, kills: 1 }, { h: NaN, kills: 9 }], (x) => x.h);
+    assert.deepStrictEqual(r.map((g) => [g.key, g.matches, g.kills]), [[0, 1, 1], [20, 2, 6]]);
+});

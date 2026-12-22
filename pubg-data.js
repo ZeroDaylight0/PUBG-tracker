@@ -120,7 +120,7 @@
     }
 
     function listItem(m, i) {
-        return { id: i + 1, match_id: m.match_id, map: m.map_name, mode: m.mode, created_at: m.created_at || '', date: m.date, rank: m.rank, kills: m.kills, knocks: m.knocks, damage: m.damage, survived: m.survived };
+        return { id: i + 1, match_id: m.match_id, map: m.map_name, map_id: m.map, mode: m.mode, created_at: m.created_at || '', date: m.date, rank: m.rank, kills: m.kills, knocks: m.knocks, damage: m.damage, survived: m.survived };
     }
 
     async function apiGet(url, key, fetchImpl) {
@@ -214,6 +214,8 @@
             }
         }
         history(params) { return getJson(`api/history?${query(params || {})}`, 'Stored matches'); }
+        // Everybody with stored matches: searched players first, then their teammates
+        async people() { const f = await this.historyFilters(); return [...f.players, ...(f.mates || [])]; }
         historyFilters() { return getJson('api/history/filters', 'Stored matches'); }
         // One row per stored match of this player, newest first
         playerMatches(player) { return getJson(`api/player_matches?${query({ account_id: player.account_id })}`, 'Statistics'); }
@@ -289,6 +291,14 @@
             if (!TELEMETRY_URL.test(String(meta.telemetry || ''))) return Promise.reject(new Error('Telemetry URL is not allowed'));
             return getJson(meta.telemetry, 'Telemetry download');
         }
+        async people() {
+            const found = new Map();
+            for (const m of this.session.matches) for (const p of m.team_stats) {
+                const key = p.account_id || p.name, old = found.get(key);
+                if (old) old.matches++; else found.set(key, { account_id: p.account_id || '', name: p.name, matches: 1 });
+            }
+            return [...found.values()].sort((a, b) => b.matches - a.matches);
+        }
         async playerMatches(player) {
             const rows = [];
             for (const m of this.session.matches) {
@@ -311,7 +321,7 @@
         }
         // Season stats come one by one, because the API allows 10 requests a minute
         async seasons(player, count) {
-            if (this.mode === 'demo') return getJson('demo/seasons.json', 'Seasons').then((r) => (player.account_id === r.account_id ? r : { seasons: [], total: 0, pending: 0, error: null }));
+            if (this.mode === 'demo') return getJson('demo/seasons.json', 'Seasons').then((r) => r[player.account_id] || { seasons: [], total: 0, pending: 0, error: null });
             if (!this.seasonLoader) this.seasonLoader = new SeasonLoader(this.session.platform, apiKey.get());
             return this.seasonLoader.state(player.account_id, count);
         }

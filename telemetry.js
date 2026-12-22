@@ -127,6 +127,7 @@
             blue: circle(gs.safetyZonePosition, gs.safetyZoneRadius),
             white: circle(gs.poisonGasWarningPosition, gs.poisonGasWarningRadius),
             red: circle(gs.redZonePosition, gs.redZoneRadius),
+            black: circle(gs.blackZonePosition, gs.blackZoneRadius),
         };
     }
 

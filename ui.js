@@ -19,9 +19,7 @@
         const d = new Date(m.created_at || NaN);
         return isNaN(d) ? String(m.date || '') : d.toLocaleString(I18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     }
-    const parts = (m, options) => { const d = new Date(m.created_at || NaN); return isNaN(d) ? '' : d.toLocaleString(I18n.lang, options); };
-    const fmtDay = (m) => parts(m, { day: 'numeric', month: 'long' }) || String(m.date || '').split(' ')[0];
-    const fmtTime = (m) => parts(m, { hour: '2-digit', minute: '2-digit' }) || String(m.date || '').split(' ')[1] || '';
+    const fmtDay = (m) => { const d = new Date(m.created_at || NaN); return isNaN(d) ? String(m.date || '').split(' ')[0] : d.toLocaleDateString(I18n.lang, { day: 'numeric', month: 'short' }); };
     const press = (buttons, on) => buttons.forEach((b) => b.setAttribute('aria-pressed', String(on(b))));
     // Segmented switch: options are [value, text]
     const seg = (attr, options, active) => `<div class="seg" role="group">${options.map(([v, text]) => `<button type="button" data-${attr}="${esc(v)}" aria-pressed="${v === active}">${esc(text)}</button>`).join('')}</div>`;
@@ -32,5 +30,5 @@
         });
     }
 
-    window.PubgUi = { t, $, esc, num, clamp, fmtInt, fmtDec, fmtPct, fmtClock, fmtMode, fmtDate, fmtDay, fmtTime, press, seg, onSeg };
+    window.PubgUi = { t, $, esc, num, clamp, fmtInt, fmtDec, fmtPct, fmtClock, fmtMode, fmtDate, fmtDay, press, seg, onSeg };
 })();

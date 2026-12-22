@@ -116,7 +116,7 @@
             if (!w || !h) return;
             canvas.width = w * dpr; canvas.height = h * dpr;
             const s = Math.max(w * 1.3, h * 1.3);
-            const cx = w / 2, cy = h / 2, ox = cx - white.x * s, oy = cy - white.y * s;
+            const cx = w > 900 ? (w + 430) / 2 : w / 2, cy = h / 2, ox = cx - white.x * s, oy = cy - white.y * s;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             if (map.naturalWidth) ctx.drawImage(map, ox, oy, s, s);
             const r = white.r * s;

@@ -58,7 +58,7 @@
                 : `<table class="board places"><thead><tr><th scope="col"></th><th scope="col">${esc(t('deaths'))}</th><th scope="col">${esc(t('share'))}</th><th scope="col">${esc(t('avgTime'))}</th></tr></thead><tbody>${
                     R.deaths.slice(0, SHOWN).map((d, i) => `<tr><td><button type="button" class="spot dead" data-spot="${i}" aria-label="${esc(t('showPlace', { n: LETTERS[i] }))}">${LETTERS[i]}</button></td><td>${d.count}</td><td>${fmtPct(d.share)}</td><td>${fmtClock(Math.round(d.survived))}</td></tr>`).join('')}</tbody></table>`;
             const empty = this.layer === 'landings' ? !R.landings.length : !R.deaths.length;
-            el.innerHTML = `<div class="panel-head"><label for="reviewMap">${esc(t('map'))}</label><select id="reviewMap">${maps.map(([id, name]) => `<option value="${esc(id)}" ${id === T.meta.map ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></div>
+            el.innerHTML = `<div class="panel-head">${T.playerSelect('reviewWho')}<select id="reviewMap" aria-label="${esc(t('map'))}">${maps.map(([id, name]) => `<option value="${esc(id)}" ${id === T.meta.map ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></div>
                 <div class="scroll details">
                     ${seg('who', [['squad', t('wholeSquad')], ['me', this.player.name]], this.who)}
                     <p class="muted">${esc(t('reviewOf', { n: R.matches }))}${num(res.missing_telemetry) ? `, ${esc(t('heatMissing', { n: num(res.missing_telemetry) }))}` : ''}</p>
@@ -71,6 +71,7 @@
             onSeg(el, 'who', (v) => { this.who = v; this.drawPanel(); });
             onSeg(el, 'layer', (v) => { this.layer = v; this.drawPanel(); });
             el.querySelectorAll('[data-spot]').forEach((b) => { b.onclick = () => T.focusOn((this.layer === 'landings' ? R.landings : R.deaths)[+b.dataset.spot]); });
+            $('reviewWho').onchange = (e) => { T.selectPlayer(e.target.value); this.render(); };
             $('reviewMap').onchange = (e) => {
                 const r = rows.find((x) => x.map === e.target.value);
                 T.openMatch({ match_id: r.match_id, account_id: this.player.account_id || r.account_id }, `s-${r.match_id}-${this.player.account_id}`);
@@ -95,7 +96,7 @@
                 const s = T.screen(p), r = Math.max(13, T.px(PubgReview.RADIUS) * T.scale);
                 ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
                 ctx.globalAlpha = 0.28; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
-                ctx.lineWidth = p === R.best ? 4 : 2; ctx.strokeStyle = p === R.best ? '#ffc43d' : color; ctx.stroke();
+                ctx.lineWidth = p === R.best ? 4 : 2; ctx.strokeStyle = p === R.best ? '#fff' : color; ctx.stroke();
                 ctx.beginPath(); ctx.arc(s.x, s.y, 12, 0, Math.PI * 2);
                 ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#14170f'; ctx.stroke();
                 ctx.fillStyle = '#14170f'; ctx.font = "800 16px 'Sofia Sans Condensed', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
