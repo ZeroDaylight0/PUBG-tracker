@@ -109,32 +109,51 @@
         return null;
     }
 
+    function weaponRow(player, weapon) {
+        return player.weapons[weapon] || (player.weapons[weapon] = { weapon, damage: 0, hits: 0, headHits: 0, kills: 0 });
+    }
+
     function sameTeam(a, b) {
         return !!(a && b && a.teamId !== undefined && a.teamId === b.teamId);
     }
 
+    function circle(pos, r) {
+        return pos && r > 0 ? { x: pos.x, y: pos.y, r } : null;
+    }
+
+    function zoneCircles(gs) {
+        gs = gs || {};
+        return {
+            blue: circle(gs.safetyZonePosition, gs.safetyZoneRadius),
+            white: circle(gs.poisonGasWarningPosition, gs.poisonGasWarningRadius),
+            red: circle(gs.redZonePosition, gs.redZoneRadius),
+        };
+    }
+
+    // AI players have account ids like "ai.123"
+    const isBot = (c) => !!(c && /^ai\./.test(c.accountId || ''));
+
     function parse(events, teamNames, options) {
         options = options || {};
         const weaponName = makeNamer(options.dictionaries);
-        const mapUnits = options.mapUnits || 816000;
         const team = new Set(teamNames);
 
         const matchStart = events.find((e) => e._T === 'LogMatchStart');
         const startTime = matchStart ? Date.parse(matchStart._D) : (events.length ? Date.parse(events[0]._D) : 0);
         const clock = (iso) => Math.max(0, Math.round((Date.parse(iso) - startTime) / 1000));
 
-        // --- Zone phases: a new phase starts whenever a new white circle appears
+        // --- Zone phases: a new phase starts whenever a new white circle appears.
+        // Naming in the telemetry is confusing: safetyZone* is the BLUE circle that is closing now,
+        // poisonGasWarning* is the WHITE circle it is closing to (radius 0 until it is announced).
         const phases = [];
         let prevWhite = null;
         for (const ev of events) {
             if (ev._T !== 'LogGameStatePeriodic') continue;
-            const gs = ev.gameState;
-            if (!gs || !(gs.safetyZoneRadius > 0)) continue;
-            const white = { x: gs.safetyZonePosition.x, y: gs.safetyZonePosition.y, r: gs.safetyZoneRadius };
-            const blue = { x: gs.poisonGasWarningPosition.x, y: gs.poisonGasWarningPosition.y, r: gs.poisonGasWarningRadius };
+            const { white, blue } = zoneCircles(ev.gameState);
+            if (!white) continue;
             const changed = !prevWhite
-                || Math.abs(white.r - prevWhite.r) > mapUnits * 0.005
-                || Math.hypot(white.x - prevWhite.x, white.y - prevWhite.y) > mapUnits * 0.005;
+                || Math.abs(white.r - prevWhite.r) > prevWhite.r * 0.02
+                || Math.hypot(white.x - prevWhite.x, white.y - prevWhite.y) > prevWhite.r * 0.02;
             if (changed) phases.push({ time: ev._D, t: clock(ev._D), white, blue });
             prevWhite = white;
         }
@@ -161,7 +180,8 @@
         const players = {};
         const lastPos = {};
         teamNames.forEach((n) => {
-            players[n] = { path: [], landing: null, jump: null, kills: [], finishes: [], knocks: [], knockedBy: [], revives: [], revivedBy: [], death: null };
+            players[n] = { path: [], landing: null, jump: null, kills: [], finishes: [], knocks: [], knockedBy: [], revives: [], revivedBy: [],
+                deaths: [], death: null, weapons: {}, damageTaken: 0, hasDamage: false };
         });
 
         for (const ev of events) {
@@ -201,10 +221,23 @@
                     const a = hasName(ev.attacker) ? ev.attacker.name : null;
                     const v = hasName(ev.victim) ? ev.victim.name : null;
                     if (team.has(a) && v && a !== v) {
-                        players[a].knocks.push(Object.assign({ type: 'KNOCK', name: v, teamKill: sameTeam(ev.attacker, ev.victim) }, base));
+                        players[a].knocks.push(Object.assign({ type: 'KNOCK', name: v, teamKill: sameTeam(ev.attacker, ev.victim), bot: isBot(ev.victim) }, base));
                     }
                     if (team.has(v)) {
-                        players[v].knockedBy.push(Object.assign({ type: 'KNOCKED', name: a || weaponName(info.causer, info.category) }, base));
+                        players[v].knockedBy.push(Object.assign({ type: 'KNOCKED', name: a || weaponName(info.causer, info.category), bot: isBot(ev.attacker) }, base));
+                    }
+                    break;
+                }
+                case 'LogPlayerTakeDamage': {
+                    const a = ev.attacker && ev.attacker.name, v = ev.victim && ev.victim.name;
+                    const dmg = Number(ev.damage) || 0;
+                    if (!(dmg > 0)) break;
+                    if (team.has(v)) { players[v].damageTaken += dmg; players[v].hasDamage = true; }
+                    if (team.has(a) && a !== v && !sameTeam(ev.attacker, ev.victim)) {
+                        const w = weaponRow(players[a], weaponName(ev.damageCauserName, ev.damageTypeCategory));
+                        players[a].hasDamage = true;
+                        w.damage += dmg; w.hits++;
+                        if (ev.damageReason === 'HeadShot') w.headHits++;
                     }
                     break;
                 }
@@ -224,7 +257,7 @@
                     if (k.killer && team.has(k.killer.name) && k.killer.name !== vName) {
                         players[k.killer.name].kills.push(Object.assign({}, base, {
                             type: 'KILL', weapon: weaponName(k.info.causer, k.info.category), dist: k.info.dist,
-                            headshot: k.info.headshot, teamKill: sameTeam(k.killer, k.victim),
+                            headshot: k.info.headshot, teamKill: sameTeam(k.killer, k.victim), bot: isBot(k.victim),
                         }));
                     }
                     // Finishing someone whose kill was credited to another player (e.g. a teammate's knock)
@@ -232,18 +265,21 @@
                         && (!k.killer || k.finisher.name !== k.killer.name)) {
                         players[k.finisher.name].finishes.push(Object.assign({}, base, {
                             type: 'FINISH', weapon: weaponName(k.finishInfo.causer, k.finishInfo.category),
-                            dist: k.finishInfo.dist, headshot: k.finishInfo.headshot,
+                            dist: k.finishInfo.dist, headshot: k.finishInfo.headshot, bot: isBot(k.victim),
                         }));
                     }
                     if (team.has(vName)) {
                         const by = k.killer || k.finisher || k.dbnoMaker;
-                        players[vName].death = Object.assign({}, base, {
+                        const death = Object.assign({}, base, {
                             type: 'DEATH',
                             name: k.isSuicide || (by && by.name === vName) ? vName : (by ? by.name : weaponName(k.info.causer, k.info.category)),
                             killer: by ? by.name : null,
                             weapon: weaponName(k.info.causer, k.info.category), dist: k.info.dist, headshot: k.info.headshot,
-                            suicide: k.isSuicide,
+                            suicide: k.isSuicide, bot: !!(by && isBot(by)),
                         });
+                        // Players can come back (comeback arena, recall) and die again: keep every death
+                        players[vName].deaths.push(death);
+                        players[vName].death = death;
                     }
                     break;
                 }
@@ -257,15 +293,19 @@
             if (!p.death && options.eliminated && options.eliminated(n) && lastPos[n]) {
                 // Player left/disconnected or the kill event is missing — mark the last known position
                 p.death = { type: 'DEATH', name: 'Unknown', killer: null, weapon: 'Unknown', dist: 0, loc: lastPos[n], unknown: true, t: null };
+                p.deaths.push(p.death);
             }
-            if (p.death && !p.death.loc) p.death.loc = lastPos[n] || null;
             const timeline = [...p.knocks, ...p.kills, ...p.finishes, ...p.knockedBy, ...p.revives, ...p.revivedBy];
-            if (p.death) timeline.push(p.death);
+            timeline.push(...p.deaths);
+            for (const k of p.kills) if (!k.teamKill) weaponRow(p, k.weapon).kills++;
+            p.weaponStats = Object.values(p.weapons).sort((x, y) => y.damage - x.damage || y.kills - x.kills || x.weapon.localeCompare(y.weapon));
+            delete p.weapons;
+            p.damageTaken = Math.round(p.damageTaken);
             p.timeline = timeline.sort((x, y) => (x.t === null) - (y.t === null) || x.t - y.t);
         }
 
         return { phases, planePath, players, startTime };
     }
 
-    return { parse, makeNamer, prettifyId, normalizeKill, MAP_SIZES };
+    return { parse, makeNamer, prettifyId, normalizeKill, zoneCircles, isBot, MAP_SIZES };
 });

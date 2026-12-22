@@ -177,15 +177,15 @@
   "_D": "2026-10-30T12:02:00.000Z",
   "gameState": {
    "safetyZonePosition": {
-    "x": 400000,
-    "y": 400000
-   },
-   "safetyZoneRadius": 200000,
-   "poisonGasWarningPosition": {
     "x": 408000,
     "y": 408000
    },
-   "poisonGasWarningRadius": 580000
+   "safetyZoneRadius": 580000,
+   "poisonGasWarningPosition": {
+    "x": 400000,
+    "y": 400000
+   },
+   "poisonGasWarningRadius": 200000
   }
  },
  {
@@ -210,15 +210,15 @@
   "_D": "2026-10-30T12:02:10.000Z",
   "gameState": {
    "safetyZonePosition": {
-    "x": 400000,
-    "y": 400000
-   },
-   "safetyZoneRadius": 200000,
-   "poisonGasWarningPosition": {
     "x": 408000,
     "y": 408000
    },
-   "poisonGasWarningRadius": 500000
+   "safetyZoneRadius": 500000,
+   "poisonGasWarningPosition": {
+    "x": 400000,
+    "y": 400000
+   },
+   "poisonGasWarningRadius": 200000
   }
  },
  {
@@ -390,15 +390,15 @@
   "_D": "2026-10-30T12:06:40.000Z",
   "gameState": {
    "safetyZonePosition": {
-    "x": 380000,
-    "y": 390000
-   },
-   "safetyZoneRadius": 110000,
-   "poisonGasWarningPosition": {
     "x": 400000,
     "y": 400000
    },
-   "poisonGasWarningRadius": 200000
+   "safetyZoneRadius": 200000,
+   "poisonGasWarningPosition": {
+    "x": 380000,
+    "y": 390000
+   },
+   "poisonGasWarningRadius": 110000
   }
  },
  {

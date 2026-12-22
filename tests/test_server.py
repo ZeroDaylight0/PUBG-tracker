@@ -3,6 +3,7 @@ import copy
 import gzip
 import http.client
 import json
+import re
 import sys
 import tempfile
 import threading
@@ -143,6 +144,8 @@ class ServerTest(unittest.TestCase):
         meta = self.get_json("/match_meta?i=1")
         self.assertEqual((meta["match_id"], meta["searched_nick"], meta["account_id"]), ("m4", "Alpha", "account.a"))
         self.assertEqual([t["name"] for t in meta["team_stats"]], ["Alpha", "Bravo"])
+        self.assertEqual([(t["rank"], t["mine"], [p["name"] for p in t["players"]]) for t in meta["lobby"]],
+                         [(1, False, ["Enemy"]), (5, True, ["Bravo", "Alpha"])])
 
     def test_search_validation(self):
         self.assertIn("nickname", self.search(nickname="")["error"])
@@ -173,6 +176,7 @@ class ServerTest(unittest.TestCase):
         res, data = self.request("GET", "/mode")
         self.assertEqual(res.getheader("X-Content-Type-Options"), "nosniff")
         self.assertEqual(res.getheader("X-Frame-Options"), "DENY")
+        self.assertIn("default-src 'self'", res.getheader("Content-Security-Policy"))
         self.assertEqual(json.loads(data), {"mode": "server", "api_key": True,
                                             "stored": {"matches": 0, "telemetry": 0, "players": 0}})
 
@@ -232,6 +236,22 @@ class ServerTest(unittest.TestCase):
         self.get_json("/match_meta?match_id=nope&account_id=account.a", 404)
         self.get_json("/match_meta?match_id=a/b&account_id=account.a", 400)
 
+    def test_player_matches_for_statistics(self):
+        self.search()
+        rows = self.get_json("/api/player_matches?account_id=account.a")
+        self.assertEqual({r["match_id"] for r in rows}, {"m1", "m2", "m3d"})
+        self.assertEqual((rows[0]["kills"], rows[0]["damage"], rows[0]["rank"]), (3, 413, 5))
+        self.assertEqual({r["map_name"] for r in rows}, {"Erangel", "Miramar"})
+        self.assertTrue(all(r["created_at"] and r["mode"] for r in rows))
+        self.assertEqual(self.get_json("/api/player_matches?account_id=account.zzz"), [])
+        self.get_json("/api/player_matches?account_id=", 400)
+
+    def test_map_newer_than_the_app_can_be_filtered(self):
+        self.db.save_player("account.a", "Alpha", "steam")
+        self.db.save_match(app.normalize_match(make_match("n1", "Future_Main")), "steam")
+        self.assertEqual(self.get_json("/api/history?map=Future_Main")["total"], 1)
+        self.assertEqual(self.get_json("/api/heatmap?account_id=account.a&map=Future_Main")["stored_matches"], 1)
+
     # --- heatmap ------------------------------------------------------------
     def test_heatmap_aggregates_stored_matches_on_map(self):
         self.search()
@@ -258,10 +278,23 @@ class ServerTest(unittest.TestCase):
         res, data = self.request("GET", "/heatmap.js")
         self.assertEqual(res.status, 200)
         self.assertIn(b"PubgHeatmap", data)
-        res, data = self.request("GET", "/tailwind.css")
+        res, data = self.request("GET", "/app.css")
         self.assertEqual(res.status, 200)
         self.assertTrue(res.getheader("Content-Type").startswith("text/css"))
-        self.assertIn(b"tailwindcss", data)
+        for path, (_, ctype) in app.STATIC_FILES.items():
+            res, data = self.request("GET", path)
+            self.assertEqual((res.status, res.getheader("Content-Type")), (200, ctype), path)
+            self.assertTrue(data, path)
+
+    def test_every_local_file_of_the_pages_is_served(self):
+        for page in ("index.html", "start.html"):
+            html = (ROOT / page).read_text(encoding="utf-8")
+            refs = re.findall(r'(?:src|href)="([^"#:]+)"', html)
+            self.assertIn("app.css", refs)
+            for ref in refs:
+                self.assertIn("/" + ref, app.STATIC_FILES, page)
+        for ref in re.findall(r"url\(([^)]+)\)", (ROOT / "app.css").read_text(encoding="utf-8")):
+            self.assertIn("/" + ref, app.STATIC_FILES)
         for bad in ("/app.py", "/../app.py", "/data/../app.py", "/storage/pubg-tracker.sqlite3", "/.env"):
             res, _ = self.request("GET", bad)
             self.assertEqual(res.status, 404, bad)

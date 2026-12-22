@@ -19,8 +19,10 @@ node --test tests/
 
 Please make sure both Python and JavaScript tests pass before opening a pull request.
 
-If you change Tailwind classes, rebuild the stylesheet with `npm ci && npm run build:css`
-and commit `tailwind.css`.
+The interface is plain HTML, CSS and JavaScript: there is no build step. Interface texts live in
+`i18n.js`; add every new text in both languages (a test compares them).
+
+After a change to `tools/make_demo.py`, run it and commit `demo/`.
 
 ## Guidelines
 

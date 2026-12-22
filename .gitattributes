@@ -5,3 +5,5 @@
 *.cmd text eol=crlf
 *.png binary
 *.ico binary
+*.woff2 binary
+*.jpg binary

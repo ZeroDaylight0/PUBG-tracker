@@ -38,6 +38,8 @@
         return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
     }
 
+    const optional = (v) => (v === undefined || v === null ? null : Math.floor(v));
+
     function participantStats(s) {
         return {
             name: s.name || '',
@@ -52,7 +54,30 @@
             survived: Math.floor(s.timeSurvived || 0),
             rank: s.winPlace || 0,
             dist: Math.floor((s.walkDistance || 0) + (s.rideDistance || 0) + (s.swimDistance || 0)),
+            heals: optional(s.heals), boosts: optional(s.boosts), weapons: optional(s.weaponsAcquired), streak: optional(s.killStreaks),
+            roadkills: optional(s.roadKills), vehicles: optional(s.vehicleDestroys),
+            walk: optional(s.walkDistance), ride: optional(s.rideDistance), swim: optional(s.swimDistance),
         };
+    }
+
+    // Every team of the match, best place first. Same as build_lobby() in app.py
+    function buildLobby(participants, rosters, myRosterId) {
+        const rosterOf = new Map();
+        for (const r of rosters) for (const p of r.relationships.participants.data) rosterOf.set(p.id, r.id);
+        const teams = new Map();
+        for (const [id, p] of participants) {
+            const key = rosterOf.get(id) || id;
+            if (!teams.has(key)) teams.set(key, []);
+            teams.get(key).push(participantStats(p.attributes.stats));
+        }
+        const byName = (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+        return [...teams].map(([key, players]) => ({
+            rank: players[0].rank,
+            mine: !!myRosterId && key === myRosterId,
+            players: players.sort((a, b) => b.kills - a.kills || b.damage - a.damage || byName(a, b)).map((p) => ({
+                name: p.name, kills: p.kills, knocks: p.knocks, damage: p.damage, survived: p.survived, bot: p.account_id.startsWith('ai.'),
+            })),
+        })).sort((a, b) => a.rank - b.rank || byName(a.players[0], b.players[0]));
     }
 
     // Same as summarize_match() in app.py
@@ -73,6 +98,7 @@
         const mine = participantStats(me.attributes.stats);
         return {
             match_id: match.data.id,
+            account_id: playerId,
             telemetry: asset ? asset.attributes.URL : null,
             searched_nick: myName,
             team_stats: team,
@@ -80,14 +106,17 @@
             map_name: MAP_NAMES[attrs.mapName] || attrs.mapName,
             mode: attrs.gameMode || '',
             duration: attrs.duration || 0,
+            created_at: attrs.createdAt || '',
             date: formatDate(attrs.createdAt),
             rank: mine.rank, kills: mine.kills, knocks: mine.knocks, damage: mine.damage,
+            survived: mine.survived,
             players: participants.size,
+            lobby: buildLobby(participants, included.filter((i) => i.type === 'roster'), roster && roster.id),
         };
     }
 
     function listItem(m, i) {
-        return { id: i + 1, match_id: m.match_id, map: m.map_name, mode: m.mode, date: m.date, rank: m.rank, kills: m.kills, knocks: m.knocks, damage: m.damage };
+        return { id: i + 1, match_id: m.match_id, map: m.map_name, mode: m.mode, created_at: m.created_at || '', date: m.date, rank: m.rank, kills: m.kills, knocks: m.knocks, damage: m.damage, survived: m.survived };
     }
 
     async function apiGet(url, key, fetchImpl) {
@@ -137,7 +166,12 @@
         try { res = await fetch(url); } catch (e) {
             throw new Error(`${what}: the download was blocked (network or CORS)`);
         }
-        if (!res.ok) throw new Error(`${what} failed (${res.status})`);
+        if (!res.ok) {
+            // The local server explains what went wrong in { error }
+            let reason = '';
+            try { reason = (await res.json()).error || ''; } catch (e) { /* not JSON */ }
+            throw new Error(reason || `${what} failed (${res.status})`);
+        }
         return res.json();
     }
 
@@ -159,6 +193,8 @@
         // Local match database
         history(params) { return getJson(`api/history?${query(params || {})}`, 'Stored matches'); }
         historyFilters() { return getJson('api/history/filters', 'Stored matches'); }
+        // One row per stored match of this player, newest first
+        playerMatches(player) { return getJson(`api/player_matches?${query({ account_id: player.account_id })}`, 'Statistics'); }
         // Every stored match of this player on the map, aggregated by the server
         heatmapAll(meta, player) {
             return getJson(`api/heatmap?${query({ account_id: player.account_id, map: meta.map })}`, 'Heatmap');
@@ -173,13 +209,21 @@
         }
         async list() { return this.session.matches.map(listItem); }
         async meta(i) {
-            const m = this.session.matches[i - 1];
+            const m = i && typeof i === 'object' ? this.session.matches.find((x) => x.match_id === i.match_id) : this.session.matches[i - 1];
             if (!m) throw new Error('Match not found');
             return m;
         }
         telemetry(meta) {
             if (!TELEMETRY_URL.test(String(meta.telemetry || ''))) return Promise.reject(new Error('Telemetry URL is not allowed'));
             return getJson(meta.telemetry, 'Telemetry download');
+        }
+        async playerMatches(player) {
+            const rows = [];
+            for (const m of this.session.matches) {
+                const s = m.team_stats.find((t) => (player.account_id && t.account_id ? t.account_id === player.account_id : t.name === player.name));
+                if (s) rows.push(Object.assign({}, s, { match_id: m.match_id, map: m.map, map_name: m.map_name, mode: m.mode, created_at: m.created_at || '', date: m.date }));
+            }
+            return rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
         }
         // No database here: aggregate the matches of this session that were played on the same map
         async heatmapAll(meta, player, extract, onProgress) {
